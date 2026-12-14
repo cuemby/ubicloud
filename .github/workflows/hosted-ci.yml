@@ -1,0 +1,144 @@
+name: CI (GitHub-hosted runners)
+
+# Runs the checks and specs of ci.yml on GitHub-hosted runners, for forks
+# that cannot use the runner labels in ci.yml. When ci.yml or
+# .github/actions/setup-clover changes, update the steps here to match.
+# The runner label can be changed with the CI_RUNNER repository variable.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ruby-checks:
+    if: github.repository != 'ubicloud/ubicloud'
+    name: Ruby checks
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Clover
+      uses: $/.github/actions/setup-clover
+      with:
+        setup-node: true
+
+    - name: Cache rubocop
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /home/runner/.cache/rubocop_cache
+        key: hosted-rubocop-cache-${{ hashFiles('Gemfile.lock', '.rubocop.yml') }}
+
+    - parallel:
+      - name: Run erb-formatter
+        run: bundle exec rake linter:erb_formatter
+
+      - name: Run rubocop
+        run: bundle exec rake linter:rubocop
+
+      - name: Run linter:openapi
+        run: bundle exec rake linter:openapi
+
+      - name: Run linter:xss_check
+        run: bundle exec rake linter:xss_check
+
+      - name: Run linter:cmd_exec
+        run: bundle exec rake linter:cmd_exec
+
+      - name: Run check_missing_admin_model_specs
+        run: bundle exec rake check_missing_admin_model_specs
+
+      - name: Run annotate
+        run: bundle exec rake annotate
+
+      - name: Refresh sequel caches
+        run: bundle exec rake refresh_sequel_caches
+
+    - name: Check that source code formatters and annotations make no changes
+      run: git diff --stat --exit-code
+
+    - name: Test migrating down
+      run: bundle exec rake _test_down VERSION=20250721
+
+    - name: Test migrating back up
+      run: bundle exec rake _test_up
+
+    - name: Check production puma loads
+      env:
+        CLOVER_DATABASE_URL: postgres:///clover_test?user=clover
+      run: ruby bin/production_check
+
+    - name: Run override specs with OVERRIDE_DIR set
+      env:
+        OVERRIDE_DIR: overrides
+        RUBYOPT: -w
+        FORCE_AUTOLOAD: "1"
+      run: bundle exec rspec overrides/spec
+
+    - name: Run dataplane tests
+      run: bundle exec rake rhizome_spec
+
+    - name: Archive code coverage results
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hosted-rhizome-code-coverage-report
+        path: coverage/
+
+  ruby-specs:
+    if: github.repository != 'ubicloud/ubicloud'
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [default, frozen_spec]
+    name: Ruby specs - ${{ matrix.task }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Clover
+      uses: $/.github/actions/setup-clover
+
+    - name: Cache spec runtimes
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: tmp/turbo_rspec_runtime.log
+        key: hosted-spec-runtime-${{ matrix.task }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: hosted-spec-runtime-${{ matrix.task }}-
+
+    - name: Run controlplane tests
+      run: bundle exec rake ${{ matrix.task }}
+
+    - name: Archive code coverage results
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hosted-code-coverage-report-${{ matrix.task }}
+        path: coverage/
+
+    - name: Archive CLI golden-file diff
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hosted-cli-golden-files-diff-${{ matrix.task }}
+        path: cli-golden-files.diff
+        if-no-files-found: ignore
