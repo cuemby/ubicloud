@@ -1,0 +1,160 @@
+# Keeping a fork in sync with upstream
+
+Ubicloud publishes no releases or tags. Every change, including security
+fixes, lands on the `main` branch of
+[ubicloud/ubicloud](https://github.com/ubicloud/ubicloud). A fork that runs
+its own control plane therefore has to merge upstream `main` regularly, and
+needs CI that runs the upstream test suite on each merge before it lands.
+
+This page describes the two workflows that do that on GitHub:
+
+- `.github/workflows/hosted-ci.yml` runs the upstream checks and specs on
+  GitHub-hosted runners.
+- `.github/workflows/upstream-sync.yml` merges upstream `main` into a branch
+  every week and opens a pull request for it.
+
+Both skip themselves in `ubicloud/ubicloud`, so they are inert upstream.
+
+## Branch model
+
+- The fork's `main` is the branch you deploy from. It is never force-pushed.
+- Upstream changes arrive through a pull request from a
+  `sync/upstream-<sha>` branch, where `<sha>` is the abbreviated upstream
+  commit being merged.
+- Merge sync pull requests with a merge commit, not a squash or a rebase.
+  A merge commit keeps upstream's commits in the fork's history, so the next
+  sync only brings in what is new and conflicts stay small.
+- Changes meant for upstream belong on branches cut from upstream `main`,
+  not from the fork's `main`, so that they carry no fork-only changes.
+
+## CI on GitHub-hosted runners
+
+The upstream workflows in `.github/workflows/` run on runner labels such as
+`ubicloud-standard-8-ubuntu-2604`, which a fork cannot use. Jobs for those
+labels wait in the queue until GitHub cancels them. `hosted-ci.yml` runs the
+same steps as the `ruby-checks` and `ruby-specs` jobs of `ci.yml` on
+`ubuntu-24.04`:
+
+- linters (rubocop, erb-formatter, OpenAPI, XSS and command-execution
+  checks), model annotations and the Sequel schema caches, with a check that
+  none of them change any file;
+- migrating the test database down and back up;
+- loading the production Puma configuration;
+- the data plane (`rhizome`) specs;
+- the control plane specs, with coverage (`rake default`) and with frozen
+  core classes (`rake frozen_spec`);
+- the specs under `overrides/spec`, with `OVERRIDE_DIR=overrides`.
+
+It does not run the end-to-end tests in `e2e.yml`, which need real hosts and
+cloud accounts.
+
+To use another runner, set the `CI_RUNNER` repository variable to its label.
+GitHub-hosted runners for public repositories have 4 CPUs, half of what
+`ci.yml` uses, so the spec jobs take longer than upstream's.
+
+`hosted-ci.yml` copies steps from `ci.yml` and uses the shared
+`.github/actions/setup-clover` action. When a sync changes either of those,
+the sync pull request lists the changed files so you can bring
+`hosted-ci.yml` up to date in the same pull request.
+
+### Turning off the upstream workflows
+
+GitHub does not run workflows in a fork until someone enables them on the
+fork's Actions tab. Once enabled, disable the upstream workflows that use
+runners or secrets the fork does not have, so that they do not leave queued
+jobs on every pull request:
+
+```sh
+for workflow in build.yml ci.yml cla.yml cli-ci.yml csi-build.yml \
+    daily-ci.yml e2e.yml javascript-ci.yml kubernetes-csi-ci.yml \
+    monitor-ci.yml require_e2e.yml respirate-ci.yml rhizome.yml \
+    trigger-e2e.yml; do
+  gh workflow disable "$workflow" --repo OWNER/REPO
+done
+```
+
+GitHub only knows a workflow after it has been triggered once, so for
+workflows that have never run, such as those limited to changes under
+certain paths, `gh workflow disable` reports `not found`. Run the loop again
+when one of them first appears with a queued run, and cancel that run.
+
+Disabling is a repository setting, so it survives syncs. A workflow file that
+upstream adds later starts enabled: check the list of new workflow files in
+each sync pull request.
+
+## The sync workflow
+
+`upstream-sync.yml` runs every Monday at 05:23 UTC and can be started by
+hand:
+
+```sh
+gh workflow run upstream-sync.yml --repo OWNER/REPO
+```
+
+It runs `.github/scripts/upstream-sync`, which:
+
+1. fetches the fork's `main` and upstream `main`;
+2. stops if the fork's `main` already contains upstream `main`, or if the
+   branch `sync/upstream-<sha>` already exists (delete the branch to sync
+   that commit again);
+3. creates `sync/upstream-<sha>` from the fork's `main` and merges upstream
+   `main` into it;
+4. pushes the branch and opens a pull request to `main` whose description
+   gives the number of upstream commits and any CI files upstream changed;
+5. starts `hosted-ci.yml` on the branch, for the reason given under
+   [Tokens](#tokens).
+
+If the merge conflicts, the script pushes upstream's commit itself as
+`sync/upstream-<sha>` and still opens the pull request. GitHub then shows the
+pull request as conflicting, and its description lists the conflicting files
+and the commands to resolve them on the branch. CI runs when you push the
+resolution.
+
+To try the script without pushing or opening a pull request, run it from a
+clean checkout of the fork:
+
+```sh
+DRY_RUN=1 .github/scripts/upstream-sync
+```
+
+The script reads `UPSTREAM_URL`, `UPSTREAM_BRANCH` and `BASE_BRANCH` to sync
+from another repository or into another branch.
+
+### Tokens
+
+The workflow works with the default `GITHUB_TOKEN`, with two limits that
+GitHub places on that token:
+
+- Pull requests opened with `GITHUB_TOKEN` do not start `pull_request`
+  workflows. The workflow therefore starts `hosted-ci.yml` on the sync branch
+  with `workflow_dispatch`, which `GITHUB_TOKEN` is allowed to do. Its checks
+  appear on the pull request's head commit, but GitHub does not run CI again
+  on its own when the branch changes; push to the branch as a person, or run
+  `gh workflow run hosted-ci.yml --ref sync/upstream-<sha>`.
+- `GITHUB_TOKEN` cannot push commits that add or change files under
+  `.github/workflows/`. A sync that brings such commits from upstream fails
+  at the push, with an error that says so.
+
+Both limits go away if you add a repository secret named
+`UPSTREAM_SYNC_TOKEN` holding a fine-grained personal access token or a
+GitHub App installation token with read and write access to contents, pull
+requests and workflows on the fork. The workflow then pushes and opens the
+pull request with that token, and the pull request starts CI the normal
+way.
+
+### Scheduled runs
+
+GitHub disables scheduled workflows in a public repository after 60 days
+without activity in it. If the weekly sync stops, re-enable
+`upstream-sync.yml` on the Actions tab or with `gh workflow enable`.
+
+## Reviewing a sync pull request
+
+1. Check that `hosted-ci.yml` passed on the pull request's head commit.
+2. If the description lists changes to `ci.yml` or `setup-clover`, compare
+   them with `hosted-ci.yml` and update it on the sync branch.
+3. Look for new workflow files under `.github/workflows/` and disable any
+   that the fork cannot run.
+4. Look for new database migrations under `migrate/`, and plan when to run
+   them against your deployments.
+5. Merge with a merge commit.
