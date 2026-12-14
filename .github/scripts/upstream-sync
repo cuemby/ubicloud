@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Merge the upstream branch into a sync/upstream-<sha> branch cut from the
+# base branch, push it, and open a pull request to the base branch. When the
+# merge conflicts, push the upstream commit itself as the sync branch and
+# open the pull request anyway, listing the conflicting files.
+#
+# Run by .github/workflows/upstream-sync.yml. To run it by hand, use a clean
+# checkout whose origin remote is the fork, with gh authenticated, and set
+# GITHUB_REPOSITORY.
+#
+# Environment:
+#   GITHUB_REPOSITORY  owner/name of the fork (set by GitHub Actions)
+#   UPSTREAM_URL       upstream repository URL
+#                      (default https://github.com/ubicloud/ubicloud.git)
+#   UPSTREAM_BRANCH    upstream branch to merge (default main)
+#   BASE_BRANCH        branch of the fork to merge into (default main)
+#   DISPATCH_CI        workflow file to dispatch on the sync branch after
+#                      opening the pull request, for when the pull request is
+#                      opened with a token whose events do not start workflows
+#   DRY_RUN            if non-empty, merge locally and print the pull request
+#                      body, but do not push or call GitHub
+set -euo pipefail
+
+upstream_url=${UPSTREAM_URL:-https://github.com/ubicloud/ubicloud.git}
+upstream_branch=${UPSTREAM_BRANCH:-main}
+base_branch=${BASE_BRANCH:-main}
+dispatch_ci=${DISPATCH_CI:-}
+dry_run=${DRY_RUN:-}
+upstream_name=${upstream_url%.git}
+upstream_name=${upstream_name#https://github.com/}
+
+git fetch --no-tags origin "+refs/heads/$base_branch:refs/remotes/origin/$base_branch"
+git fetch --no-tags "$upstream_url" "+refs/heads/$upstream_branch:refs/remotes/upstream/$upstream_branch"
+base=refs/remotes/origin/$base_branch
+upstream_sha=$(git rev-parse "refs/remotes/upstream/$upstream_branch")
+short_sha=$(git rev-parse --short=9 "$upstream_sha")
+branch=sync/upstream-$short_sha
+
+if git merge-base --is-ancestor "$upstream_sha" "$base"; then
+  echo "$base_branch already contains $upstream_name $upstream_branch at $short_sha"
+  exit 0
+fi
+
+if [ -z "$dry_run" ] && git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+  echo "Branch $branch already exists; skipping. Delete it to sync again."
+  exit 0
+fi
+
+git switch --quiet --force-create "$branch" "$base"
+conflicts=
+if ! git merge --quiet --no-ff --no-edit -m "Merge $upstream_name $upstream_branch at $short_sha" "$upstream_sha"; then
+  conflicts=$(git diff --name-only --diff-filter=U)
+  git merge --abort
+  git switch --quiet --force-create "$branch" "$upstream_sha"
+fi
+
+merge_base=$(git merge-base "$base" "$upstream_sha")
+upstream_commits=$(git rev-list --count "$merge_base..$upstream_sha")
+ci_changes=$(git diff --name-only "$merge_base" "$upstream_sha" -- .github/workflows/ci.yml .github/actions/setup-clover)
+
+bullets() {
+  while IFS= read -r line; do
+    echo "- \`$line\`"
+  done <<< "$1"
+}
+
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+{
+  echo "Merges $upstream_commits commit(s) from $upstream_name \`$upstream_branch\` up to $short_sha."
+  echo
+  if [ -n "$conflicts" ]; then
+    echo "**The merge conflicts.** This branch is the upstream commit itself, so"
+    echo "the pull request shows the conflicts. Resolve them on this branch:"
+    echo
+    echo '```'
+    echo "git fetch origin $branch $base_branch"
+    echo "git switch $branch"
+    echo "git merge origin/$base_branch"
+    echo "# resolve, commit, then:"
+    echo "git push origin $branch"
+    echo '```'
+    echo
+    echo "Conflicting files:"
+    echo
+    bullets "$conflicts"
+  else
+    echo "The merge is clean."
+  fi
+  if [ -n "$ci_changes" ]; then
+    echo
+    echo "Upstream changed CI files that .github/workflows/hosted-ci.yml mirrors;"
+    echo "check whether hosted-ci.yml needs the same change:"
+    echo
+    bullets "$ci_changes"
+  fi
+  echo
+  echo "Merge this pull request with a merge commit, not a squash or rebase, so"
+  echo "the upstream history stays shared and later syncs merge cleanly."
+} > "$body"
+
+if [ -n "$dry_run" ]; then
+  echo "Dry run: would push $branch and open a pull request to $base_branch with:"
+  cat "$body"
+  exit 0
+fi
+
+repo=${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY to the owner/name of the fork}
+
+if ! push_output=$(git push origin "refs/heads/$branch:refs/heads/$branch" 2>&1); then
+  echo "$push_output" >&2
+  if grep -q "without .workflows. permission" <<< "$push_output"; then
+    echo "::error::Upstream changed workflow files, which the default GITHUB_TOKEN cannot push. Set the UPSTREAM_SYNC_TOKEN secret to a token with the workflow scope, or push $branch by hand."
+  fi
+  exit 1
+fi
+
+if [ -n "$conflicts" ]; then
+  title="Sync with $upstream_name $upstream_branch at $short_sha (conflicts)"
+else
+  title="Sync with $upstream_name $upstream_branch at $short_sha"
+fi
+gh pr create --repo "$repo" --base "$base_branch" --head "$branch" --title "$title" --body-file "$body"
+
+# The conflict branch is upstream's own commit, without this fork's workflows.
+if [ -n "$dispatch_ci" ] && [ -z "$conflicts" ]; then
+  gh workflow run --repo "$repo" "$dispatch_ci" --ref "$branch"
+fi

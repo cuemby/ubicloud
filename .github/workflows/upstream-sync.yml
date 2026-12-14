@@ -1,0 +1,50 @@
+name: Upstream sync
+
+# For forks: merge ubicloud/ubicloud main into a sync/upstream-<sha> branch
+# and open a pull request to main, so CI runs on the result before it lands.
+# See docs/operator/upstream-sync.md.
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository != 'ubicloud/ubicloud'
+    name: Merge upstream main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Merge upstream and open a pull request
+      env:
+        # Pull requests opened with the default GITHUB_TOKEN do not start
+        # pull_request workflows, and GITHUB_TOKEN cannot push commits that
+        # change workflow files. An optional UPSTREAM_SYNC_TOKEN secret with
+        # contents, pull request and workflow write access lifts both limits.
+        GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+        DISPATCH_CI: ${{ secrets.UPSTREAM_SYNC_TOKEN == '' && 'hosted-ci.yml' || '' }}
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: |
+        gh auth setup-git
+        .github/scripts/upstream-sync

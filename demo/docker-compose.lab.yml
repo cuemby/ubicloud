@@ -1,0 +1,35 @@
+# Overlay for docker-compose.yml that runs a local lab control plane:
+# the image is built from this checkout, OVERRIDE_DIR loads overrides/,
+# PostgreSQL is not published on the host, the console listens on
+# localhost only, and log output is not buffered. Billing stays off because
+# no Stripe key is set.
+# See docs/operator/local-lab.md.
+#
+#   docker compose -f demo/docker-compose.yml -f demo/docker-compose.lab.yml up -d --build
+
+name: ubicloud-lab
+
+x-lab-image: &lab-image
+  image: ubicloud-lab:local
+  build:
+    context: ..
+  pull_policy: build
+
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+
+  db-migrator:
+    <<: *lab-image
+    container_name: !reset null
+
+  app:
+    <<: *lab-image
+    container_name: !reset null
+    environment:
+      OVERRIDE_DIR: /app/overrides
+      # Flush stdout per line, so logged email shows up in the logs at once
+      SYNC: "1"
+    ports: !override
+      - 127.0.0.1:${LAB_CONSOLE_PORT:-3000}:3000
