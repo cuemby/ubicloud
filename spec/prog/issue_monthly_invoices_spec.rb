@@ -13,14 +13,14 @@ RSpec.describe Prog::IssueMonthlyInvoices do
     allow(Config).to receive_messages(monthly_invoicing_enabled: true, stripe_secret_key: "secret_key", monthly_invoicing_eur_rate: 0.9)
   end
 
-  def create_billing_record(project, span)
+  def create_billing_record(project, span, amount: 2)
     BillingRecord.create(
       project_id: project.id,
       resource_id: SecureRandom.uuid,
       resource_name: "test",
       span: Sequel::Postgres::PGRange.new(*span),
       billing_rate_id: BillingRate.from_resource_properties("VmVCpu", "standard", "hetzner-hel1")["id"],
-      amount: 2,
+      amount:,
     )
   end
 
@@ -79,6 +79,120 @@ RSpec.describe Prog::IssueMonthlyInvoices do
       expect(Time).to receive(:now).and_return(Time.utc(2026, 12, 2)).at_least(:once)
       prog.invoiced_month = "2026-11"
       expect { prog.wait }.to nap(60 * 60)
+    end
+
+    it "hops to issue for the month after the last invoiced one, even if later months have closed" do
+      enable
+      expect(Time).to receive(:now).and_return(Time.utc(2027, 2, 2)).at_least(:once)
+      prog.month = prog.invoiced_month = "2026-11"
+      prog.last_invoice_id = "00000000-0000-0000-0000-000000000000"
+      expect { prog.wait }.to hop("issue")
+      expect(prog.month).to eq "2026-12"
+      expect(prog.last_invoice_id).to be_nil
+    end
+
+    it "resumes an unfinished month, even if later months have closed" do
+      enable
+      prog.month = "2026-11"
+      prog.invoiced_month = "2026-10"
+      prog.last_invoice_id = "00000000-0000-0000-0000-000000000000"
+      expect { prog.wait }.to hop("issue")
+      expect(prog.month).to eq "2026-11"
+      expect(prog.last_invoice_id).to eq "00000000-0000-0000-0000-000000000000"
+    end
+
+    it "does not resume an unfinished month if it is not enabled" do
+      prog.month = "2026-11"
+      expect { prog.wait }.to nap(60 * 60)
+    end
+  end
+
+  describe "catching up on months" do
+    let(:project) { Project.create(name: "project") }
+
+    def wait_at(time)
+      allow(Time).to receive(:now).and_return(time)
+      prog.wait
+    ensure
+      allow(Time).to receive(:now).and_call_original
+    end
+
+    def finish_month
+      expect { prog.issue }.to nap(0)
+      expect { prog.issue }.to hop("charge")
+      expect { prog.charge }.to nap(0)
+      expect { prog.charge }.to hop("wait")
+    end
+
+    before do
+      create_billing_record(project, [begin_time, nil], amount: 0)
+    end
+
+    it "invoices each month in order after MONTHLY_INVOICING_EUR_RATE is set late" do
+      enable
+      allow(Config).to receive(:monthly_invoicing_eur_rate).and_return(nil)
+      expect { wait_at(Time.utc(2026, 12, 2)) }.to hop("issue")
+      expect { prog.issue }.to nap(60 * 60)
+      expect { prog.issue }.to nap(60 * 60)
+
+      allow(Config).to receive(:monthly_invoicing_eur_rate).and_return(0.9)
+      finish_month
+      expect(prog.invoiced_month).to eq "2026-11"
+
+      expect { wait_at(Time.utc(2027, 2, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2026-12"
+      finish_month
+      expect(prog.invoiced_month).to eq "2026-12"
+
+      expect { wait_at(Time.utc(2027, 2, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2027-01"
+      finish_month
+      expect { wait_at(Time.utc(2027, 2, 2)) }.to nap(60 * 60)
+
+      expect(Invoice.where(project_id: project.id).select_order_map(:begin_time)).to eq [Time.utc(2026, 11), Time.utc(2026, 12), Time.utc(2027, 1)]
+      expect(Invoice.select_map(:status)).to all(eq("below_minimum_threshold"))
+    end
+
+    it "resumes a month whose invoices it was issuing when it was turned off" do
+      enable
+      expect { wait_at(Time.utc(2026, 12, 2)) }.to hop("issue")
+      allow(Config).to receive(:monthly_invoicing_enabled).and_return(false)
+      expect { prog.issue }.to hop("wait")
+
+      enable
+      expect { wait_at(Time.utc(2027, 1, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2026-11"
+      finish_month
+      expect(prog.invoiced_month).to eq "2026-11"
+
+      expect { wait_at(Time.utc(2027, 1, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2026-12"
+    end
+
+    it "resumes a month whose invoices it was charging when it was turned off" do
+      enable
+      project2 = Project.create(name: "project2")
+      create_billing_record(project2, [begin_time, nil], amount: 0)
+      expect { wait_at(Time.utc(2026, 12, 2)) }.to hop("issue")
+      expect { prog.issue }.to nap(0)
+      expect { prog.issue }.to hop("charge")
+      expect { prog.charge }.to nap(0)
+      charged_id = prog.last_invoice_id
+      allow(Config).to receive(:stripe_secret_key).and_return(nil)
+      expect { prog.charge }.to hop("wait")
+
+      enable
+      expect { wait_at(Time.utc(2027, 1, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2026-11"
+      expect(prog.last_invoice_id).to eq charged_id
+      expect { prog.issue }.to hop("charge")
+      expect { prog.charge }.to nap(0)
+      expect { prog.charge }.to hop("wait")
+      expect(prog.invoiced_month).to eq "2026-11"
+      expect(Invoice.where(begin_time:).select_map(:status)).to all(eq("below_minimum_threshold"))
+
+      expect { wait_at(Time.utc(2027, 1, 2)) }.to hop("issue")
+      expect(prog.month).to eq "2026-12"
     end
   end
 

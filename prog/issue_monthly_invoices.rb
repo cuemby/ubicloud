@@ -33,11 +33,20 @@ class Prog::IssueMonthlyInvoices < Prog::Base
     Time.utc(next_month.year, next_month.month)
   end
 
+  # Months are invoiced in order, one at a time: an unfinished month is
+  # resumed, and a finished one is followed by the month after it, as
+  # soon as that month has closed.
   label def wait
-    if self.class.enabled? && (closed_month = self.class.closed_month(Time.now.utc)) != invoiced_month
-      self.month = closed_month
-      self.last_invoice_id = nil
-      hop_issue
+    if self.class.enabled?
+      hop_issue if month && month != invoiced_month
+
+      closed_month = self.class.closed_month(Time.now.utc)
+      next_month = invoiced_month ? Date.strptime(invoiced_month, "%Y-%m").next_month.strftime("%Y-%m") : closed_month
+      if next_month <= closed_month
+        self.month = next_month
+        self.last_invoice_id = nil
+        hop_issue
+      end
     end
 
     nap 60 * 60

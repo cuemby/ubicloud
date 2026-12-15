@@ -213,7 +213,14 @@ Six hours after a month ends, the job:
    emailed;
 3. records the month as done, and waits for the next one.
 
-The job can be stopped and restarted at any point. A project never gets
+The job invoices months in order, one at a time. If a month is not done
+before the next one closes, for example because
+`MONTHLY_INVOICING_EUR_RATE` was not set or the job was turned off, the
+job finishes that month first and then catches up on each later closed
+month in turn, so no month is skipped.
+
+The job can be stopped and restarted at any point; it resumes the month
+it was working on. A project never gets
 a second invoice for a month, and the job charges each invoice of a month
 once: a failed charge is not retried, and must be retried from
 the admin site. An error from one charge is logged as "Could not charge
