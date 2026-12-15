@@ -17,7 +17,12 @@ together with the overlay `demo/docker-compose.lab.yml`. The overlay:
   names, so it does not collide with a plain demo setup;
 - does not publish PostgreSQL on the host, and publishes the console on
   `127.0.0.1` only;
-- sets `SYNC=1`, so the app's log output is not buffered.
+- sets `SYNC=1`, so the app's log output is not buffered;
+- applies the placeholder brand in `overrides/brand/`: it loads
+  `brand.env` and serves the directory at `/brand` (see
+  [Branding](branding.md));
+- sets `BASE_URL` to the lab console, so links in emails work, and
+  `GIT_COMMIT_HASH` from `LAB_GIT_COMMIT_HASH`, for the source code link.
 
 Billing is off: the control plane enables Stripe billing only when
 `STRIPE_SECRET_KEY` is set, and `demo/generate_env` does not set it.
@@ -39,8 +44,12 @@ Run these from the root of the checkout.
 # existing file.
 ./demo/generate_env
 
-docker compose -f demo/docker-compose.yml -f demo/docker-compose.lab.yml up -d --build
+LAB_GIT_COMMIT_HASH=$(git rev-parse --short=8 HEAD) \
+  docker compose -f demo/docker-compose.yml -f demo/docker-compose.lab.yml up -d --build
 ```
+
+Without `LAB_GIT_COMMIT_HASH`, the source code link points at the
+repository instead of the running commit.
 
 The first build takes several minutes. Compose then starts PostgreSQL, runs
 the migrations in the `db-migrator` container, and starts the `app`
@@ -80,6 +89,10 @@ appears without delay:
 ```sh
 docker compose logs -f app
 ```
+
+The console shows the placeholder brand: the title starts with "Example
+Cloud", the sidebar is teal and shows the placeholder logo, and the top
+bar links to the source code.
 
 The project's Billing page says "Billing is not enabled. Set
 STRIPE_SECRET_KEY to enable billing."
