@@ -62,6 +62,11 @@ class Prog::IssueMonthlyInvoices < Prog::Base
   label def issue
     hop_wait unless self.class.enabled?
 
+    if (error = InvoiceRules.issuers_config_error)
+      Clog.emit("Monthly invoicing refused", {monthly_invoicing_refused: {month:, error:}})
+      nap 60 * 60
+    end
+
     unless (eur_rate = Config.monthly_invoicing_eur_rate)
       Clog.emit("Monthly invoicing needs MONTHLY_INVOICING_EUR_RATE", {monthly_invoicing_no_eur_rate: {month:}})
       nap 60 * 60

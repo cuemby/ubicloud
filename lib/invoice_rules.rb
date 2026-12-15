@@ -51,9 +51,21 @@ module InvoiceRules
   end
 
   ISSUERS = load_issuers(Config.invoice_issuers_file)
+  SHIPPED_ISSUERS = load_issuers(File.expand_path("../config/invoice_issuers.yml", __dir__))
 
   def self.issuers
     ISSUERS
+  end
+
+  # Why invoices must not be issued, or nil. The issuers shipped in
+  # config/invoice_issuers.yml are Ubicloud's own, with its bank details,
+  # so a control plane with its own brand refuses to issue invoices until
+  # INVOICE_ISSUERS_FILE names a file with different issuers.
+  def self.issuers_config_error
+    if Branding.custom? && issuers == SHIPPED_ISSUERS
+      "The invoice issuers are the defaults shipped in config/invoice_issuers.yml, " \
+        "but the brand is not the default: set INVOICE_ISSUERS_FILE to a file with your own issuers"
+    end
   end
 
   module_function

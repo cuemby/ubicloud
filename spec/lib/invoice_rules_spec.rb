@@ -98,4 +98,34 @@ RSpec.describe InvoiceRules do
       expect(described_class.home_country_vat(de)["home_rate"]).to eq 19
     end
   end
+
+  describe ".issuers_config_error" do
+    let(:error) { "The invoice issuers are the defaults shipped in config/invoice_issuers.yml, but the brand is not the default: set INVOICE_ISSUERS_FILE to a file with your own issuers" }
+
+    it "is nil with the default brand and the shipped issuers" do
+      expect(described_class.issuers).to eq described_class.load_issuers("config/invoice_issuers.yml")
+      expect(described_class.issuers_config_error).to be_nil
+    end
+
+    it "names INVOICE_ISSUERS_FILE with another brand and INVOICE_ISSUERS_FILE unset" do
+      allow(Config).to receive(:product_name).and_return("Example Cloud")
+      expect(described_class.issuers_config_error).to eq error
+    end
+
+    it "names INVOICE_ISSUERS_FILE with another brand and a copy of the shipped issuers file" do
+      allow(Config).to receive(:support_email).and_return("support@example.com")
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "issuers.yml")
+        File.write(path, File.read("config/invoice_issuers.yml"))
+        allow(described_class).to receive(:issuers).and_return(described_class.load_issuers(path))
+        expect(described_class.issuers_config_error).to eq error
+      end
+    end
+
+    it "is nil with another brand and an issuers file of its own" do
+      allow(Config).to receive(:website_url).and_return("https://www.example.com")
+      allow(described_class).to receive(:issuers).and_return(described_class.load_issuers(placeholder_file))
+      expect(described_class.issuers_config_error).to be_nil
+    end
+  end
 end

@@ -19,6 +19,9 @@ class InvoiceGenerator
     if @save_result && !@eur_rate
       raise ArgumentError, "eur_rate must be provided when save_result is true"
     end
+    if @save_result && (error = InvoiceRules.issuers_config_error)
+      raise error
+    end
     if @billing_info && @project_ids.length != 1
       raise ArgumentError, "billing_info can only be used when generating an invoice for a single project"
     end

@@ -218,6 +218,15 @@ RSpec.describe Prog::IssueMonthlyInvoices do
       expect(Invoice.count).to eq 0
     end
 
+    it "naps without issuing invoices with another brand and the shipped invoice issuers" do
+      enable
+      allow(Config).to receive(:product_name).and_return("Example Cloud")
+      create_billing_record(project1, [begin_time, end_time])
+      expect(Clog).to receive(:emit).with("Monthly invoicing refused", {monthly_invoicing_refused: {month: "2026-11", error: a_string_including("INVOICE_ISSUERS_FILE")}}).and_call_original
+      expect { prog.issue }.to nap(60 * 60)
+      expect(Invoice.count).to eq 0
+    end
+
     it "issues one invoice per project with billing records in the month, once" do
       enable
       create_billing_record(project1, [begin_time - 3600, begin_time + 3600])

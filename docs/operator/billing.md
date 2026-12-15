@@ -128,6 +128,23 @@ invoices issued afterwards, not those already issued.
 testing. It has no tax or bank details, so its invoices carry no VAT and
 no bank transfer instructions.
 
+### Keeping your issuer details private
+
+Keep the file with your real issuers, with their tax ids and bank
+details, in a private location outside the repository, and never commit
+it. Provide it to the control plane from your deployment's secrets, for
+example as a mounted file, and point `INVOICE_ISSUERS_FILE` at it.
+
+If any of `PRODUCT_NAME`, `SUPPORT_EMAIL` or `WEBSITE_URL` differs from
+its default but the issuers are still those of the default file
+(`INVOICE_ISSUERS_FILE` is unset, or names a copy of the default file),
+the control plane refuses to issue invoices, so that customers are never
+sent invoices with the Ubicloud managed service's bank details. Saving
+invoices with `InvoiceGenerator` raises an error naming
+`INVOICE_ISSUERS_FILE`, and the monthly invoicing job logs "Monthly
+invoicing refused" every hour instead of issuing invoices. With the
+default brand settings nothing is refused.
+
 ### Bank transfer
 
 Invoices of customers without a payment method are due in 30 days and
