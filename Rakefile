@@ -410,6 +410,23 @@ task "annotate" do
   task_runner.call("test", "annotate")
 end
 
+desc "Write openapi/openapi.yml to OUTPUT with PRODUCT_NAME, SUPPORT_EMAIL, WEBSITE_URL and API_URL"
+task "openapi_branded" do
+  output = ENV.fetch("OUTPUT")
+  yaml = File.read("openapi/openapi.yml")
+  {
+    "  description: API for managing resources on " => ENV["PRODUCT_NAME"],
+    "    url: " => ENV["WEBSITE_URL"]&.then { it.end_with?("/") ? it : "#{it}/" },
+    "    email: " => ENV["SUPPORT_EMAIL"],
+    "  - url: " => ENV["API_URL"],
+  }.each do |prefix, value|
+    next unless value
+
+    yaml.sub!(/^#{Regexp.escape(prefix)}.*$/) { "#{prefix}#{value}" } || raise("#{prefix.strip} not found in openapi/openapi.yml")
+  end
+  File.write(output, yaml)
+end
+
 desc "Build sdk gem"
 task "build-sdk-gem" do
   sh("cd sdk/ruby && gem build ubicloud.gemspec")
