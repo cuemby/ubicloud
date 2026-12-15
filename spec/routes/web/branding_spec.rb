@@ -122,6 +122,12 @@ RSpec.describe Clover, "branding" do
       expect(page).to have_no_css("a[href='https://git.example.com/cloud/tree/abc12345']")
     end
 
+    it "is the repository link in the email footer" do
+      Util.send_email(user.email, "Subject", body: ["Body"])
+      expect(last_mail_html).to include("href=\"https://git.example.com/cloud\"")
+      expect(last_mail_html).not_to include("github.com/ubicloud/ubicloud")
+    end
+
     it "is shown in the footer and the top bar when SHOW_SOURCE_CODE_LINK is set" do
       allow(Config).to receive(:show_source_code_link).and_return(true)
       visit "/login"
