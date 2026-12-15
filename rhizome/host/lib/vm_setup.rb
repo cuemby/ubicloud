@@ -599,8 +599,9 @@ dhcp-option=54,#{dns_ipv4}
       # all-servers: forward each query to every listed upstream and use
       # the first answer, so resolution survives the loss of either IP
       # family or either provider.  The IPv4 upstream is reachable only
-      # through the port-53 SNAT to the VM's public IPv4 (see
-      # generate_nat4_rules), so IPv4-less VMs list two IPv6 upstreams.
+      # through the port-53 SNAT (see generate_nat4_rules), which a VM
+      # without a public IPv4 only has if the host shares its own, so
+      # those VMs list two IPv6 upstreams.
       dns_servers, github_dns_servers = if ip4.nil? || ip4.empty?
         [["2001:4860:4860::8888", "2606:4700:4700::1111"], ["2001:4860:4860::8888"]]
       else
