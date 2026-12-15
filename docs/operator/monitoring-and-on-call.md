@@ -284,8 +284,8 @@ list covers what the code makes plain.
 - `prog/heartbeat.rb`, `prog/check_respirate_delay.rb`,
   `prog/check_host_packet_loss.rb`, `prog/check_ip_reachability.rb`
 - `bin/respirate`, `bin/monitor`, `bin/restarter`
-- `model/vm_host.rb:518-660`, `model/sshable.rb:400-420`,
-  `prog/vm/host_nexus.rb:655`, `prog/vm/metal/nexus.rb:145`
+- `model/vm_host.rb` (`check_pulse`), `model/sshable.rb:400-420`,
+  `prog/vm/host_nexus.rb` (`available?`), `prog/vm/metal/nexus.rb:145`
 - `model/postgres/postgres_server.rb`, `prog/postgres/*.rb`,
   `prog/dns_zone/dns_server_nexus.rb`, `prog/location_nexus.rb`
 - `views/admin/index.erb` (admin tools), `clover_admin.rb:513-515`

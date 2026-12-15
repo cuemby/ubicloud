@@ -16,7 +16,7 @@ code, with the files named at the end, or marked as guidance.
 | Admin site | The same port and process as the console | See [Admin site](#admin-site) |
 | `respirate`, `monitor` | Nothing: no listening port | Make no inbound rule for them. They connect out, see below |
 | Control-plane database | Your PostgreSQL port | The three processes and your administrators' tools; nothing public |
-| Hosts | SSH (22) and whatever the control plane's firewall rules open for virtual machines | SSH from the control plane's addresses and your operators only |
+| Hosts | SSH (22), whatever the control plane's firewall rules open for virtual machines, and any [forwarded ports](region-bring-up.md#forward-a-port) | SSH from the control plane's addresses and your operators only |
 | Service virtual machines | Per service | See [Service virtual machines](#service-virtual-machines) |
 
 The web process serves any request that reaches it, for any host name, and
@@ -233,12 +233,12 @@ unreviewed ones, so keep your own tests in the path.
 - `clover.rb:170-215` (host routing, content security policy), `clover.rb:395-470,825-835`
   (console authentication), `clover_admin.rb:60-130,341-440,508-515,1760-1780,1914-1960`
   (admin site)
-- `model.rb:19-27`, `config.rb`, `helpers/runtime.rb`, `model/vm.rb:135`
+- `model.rb:19-27`, `config.rb`, `helpers/runtime.rb`, `model/vm.rb`
 - `prog/vnet/subnet_nexus.rb:30-65`, `prog/minio/minio_cluster_nexus.rb`,
   `prog/dns_zone/setup_dns_server_vm.rb`,
   `model/victoria_metrics_resource.rb`
 - `model/sshable.rb:240-330`, `prog/rotate_ssh_key.rb`,
   `prog/bootstrap_rhizome.rb`, `prog/setup_sshd_config.rb`,
-  `rhizome/common/lib/sshd_config_setup.rb`, `prog/vm/host_nexus.rb:80-100`
+  `rhizome/common/lib/sshd_config_setup.rb`, `prog/vm/host_nexus.rb`
 - `bin/pry`, `bin/rake-task-runner`, `migrate/ph/20230315_tables.rb`
 - `Dockerfile` (runs as an unprivileged user), `SECURITY.md`

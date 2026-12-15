@@ -588,6 +588,13 @@ class Prog::Vm::Metal::Nexus < Prog::Base
     # Finish and reap any in-flight KEK rotation before tearing the VM down.
     reap(nap: 10, fallthrough: :when_idle)
 
+    # Stop forwarding ports of the host to the VM, and wait for that, before its
+    # link address can go to another VM.
+    if vm.vm_host_port_forwards_dataset.destroy > 0
+      bud Prog::SetupNftables, {"subject_id" => host.id}
+      nap 0
+    end
+
     vm.update(display_state: "deleting")
 
     unless host.nil?

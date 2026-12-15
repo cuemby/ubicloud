@@ -20,6 +20,7 @@ class VmHost < Sequel::Model
   one_to_many :cpus, class: :VmHostCpu, read_only: true
   many_to_one :location, read_only: true
   one_to_many :gpu_partitions, read_only: true
+  one_to_many :port_forwards, class: :VmHostPortForward, order: [:protocol, :host_port], read_only: true
 
   many_to_many :assigned_vm_addresses, join_table: :address, left_key: :routed_to_host_id, right_key: :id, right_primary_key: :address_id, read_only: true
 
@@ -266,10 +267,52 @@ class VmHost < Sequel::Model
       end
     end
 
-    Strand.create(prog: "SetupNftables", label: "start", stack: [{subject_id: id}]) unless allocation_state == "unprepared"
+    setup_nftables unless allocation_state == "unprepared"
+  end
+
+  def setup_nftables(**frame)
+    Strand.create(prog: "SetupNftables", label: "start", stack: [{subject_id: id, **frame}])
+  end
+
+  # The host's own address that its VMs without one share. Prefer the one the
+  # control plane connects to, as a host can claim several.
+  def shared_ipv4_address
+    ips = assigned_host_addresses_dataset
+      .where { {family(ip) => 4} }
+      .order(:ip)
+      .select_map { host(:ip) }
+    ips.find { it == sshable.host } || ips.first
   end
 
   # Operational Functions
+
+  # Let VMs on the host without a public IPv4 address reach IPv4 destinations
+  # from the host's. SetupNftables sets shared_ipv4_enabled once the host has the
+  # rules for it. A VM that was set up before that only starts to after the host
+  # reboots, which sets up the VM's network again.
+  def enable_shared_ipv4
+    fail "Host is still being prepared" if allocation_state == "unprepared"
+    fail "Host has no IPv4 address to share" unless shared_ipv4_address
+
+    setup_nftables(enable_shared_ipv4: true)
+  end
+
+  # Forward a port of the host's shared IPv4 address to the same port of a VM on
+  # the host that has no public IPv4 address. The VM sees the client's address,
+  # and its firewall still applies.
+  def add_port_forward(vm:, protocol:, host_port:)
+    DB.transaction do
+      VmHostPortForward.create(vm_host_id: id, protocol:, host_port:, vm_id: vm.id)
+      setup_nftables
+    end
+  end
+
+  def remove_port_forward(protocol:, host_port:)
+    DB.transaction do
+      VmHostPortForward.with_pk!([id, protocol, host_port]).destroy
+      setup_nftables
+    end
+  end
 
   # Introduced for refreshing rhizome programs via REPL.
   def install_rhizome
@@ -733,6 +776,7 @@ end
 #  ipv6_disabled              | boolean                  | NOT NULL DEFAULT false
 #  veth_gro_enabled           | boolean                  | NOT NULL DEFAULT false
 #  packet_loss_probe_peer_ids | uuid[]                   |
+#  shared_ipv4_enabled        | boolean                  | NOT NULL DEFAULT false
 # Indexes:
 #  vm_host_pkey             | PRIMARY KEY btree (id)
 #  vm_host_ip6_key          | UNIQUE btree (ip6)
@@ -762,4 +806,5 @@ end
 #  vm                    | vm_vm_host_id_fkey                    | (vm_host_id) REFERENCES vm_host(id)
 #  vm_host_cpu           | vm_host_cpu_vm_host_id_fkey           | (vm_host_id) REFERENCES vm_host(id)
 #  vm_host_inventory     | vm_host_inventory_id_fkey             | (id) REFERENCES vm_host(id) ON DELETE CASCADE
+#  vm_host_port_forward  | vm_host_port_forward_vm_host_id_fkey  | (vm_host_id) REFERENCES vm_host(id)
 #  vm_host_slice         | vm_host_slice_vm_host_id_fkey         | (vm_host_id) REFERENCES vm_host(id)

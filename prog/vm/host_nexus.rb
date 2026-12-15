@@ -2,7 +2,7 @@
 
 class Prog::Vm::HostNexus < Prog::Base
   subject_is :sshable, :vm_host
-  frame_reader :vhost_block_backend_version, :default_boot_images, :install_os, :custom_kernel_version
+  frame_reader :vhost_block_backend_version, :default_boot_images, :install_os, :custom_kernel_version, :enable_shared_ipv4
   frame_accessor :accepting_before_patch, :hardware_reset_after_reboot
 
   # Kernels from https://github.com/ubicloud/ubuntu-kernel-build, with the
@@ -11,7 +11,7 @@ class Prog::Vm::HostNexus < Prog::Base
     ["ubuntu-24.04", "x64", "6.8.0-151.151+ubi1"] => "829c338f147934268716946a81e256d2910aff6e017f589c063fed54170ce534",
   }.freeze
 
-  def self.assemble(sshable_hostname, location_id: Location::HETZNER_FSN1_ID, family: "standard", net6: nil, ndp_needed: false, ipv6_disabled: false, provider_name: nil, server_identifier: nil, vhost_block_backend_version: Config.vhost_block_backend_version, default_boot_images: [], install_os: false, id: VmHost.generate_uuid, set_server_name: true, ipv4_subnets: [], custom_kernel_version: nil)
+  def self.assemble(sshable_hostname, location_id: Location::HETZNER_FSN1_ID, family: "standard", net6: nil, ndp_needed: false, ipv6_disabled: false, provider_name: nil, server_identifier: nil, vhost_block_backend_version: Config.vhost_block_backend_version, default_boot_images: [], install_os: false, id: VmHost.generate_uuid, set_server_name: true, ipv4_subnets: [], custom_kernel_version: nil, shared_ipv4_enabled: false)
     DB.transaction do
       unless Location[location_id]
         raise "No existing Location"
@@ -44,6 +44,7 @@ class Prog::Vm::HostNexus < Prog::Base
 
       frame = {"vhost_block_backend_version" => vhost_block_backend_version, "default_boot_images" => default_boot_images, "install_os" => install_os}
       frame["custom_kernel_version"] = custom_kernel_version if custom_kernel_version
+      frame["enable_shared_ipv4"] = true if shared_ipv4_enabled
       Strand.create_with_id(vmh, prog: "Vm::HostNexus", label: "start", stack: [frame])
     end
   end
@@ -116,7 +117,7 @@ class Prog::Vm::HostNexus < Prog::Base
     bud Prog::SetupSysstat
     bud Prog::SetupStorageTrim
     bud Prog::SetupLogLimits
-    bud Prog::SetupNftables
+    bud Prog::SetupNftables, {"enable_shared_ipv4" => enable_shared_ipv4}
     bud Prog::SetupNdpProxy if vm_host.ndp_needed
     bud Prog::SetupNodeExporter
     bud Prog::SetupCsumGuard, {"enable" => true}

@@ -29,7 +29,7 @@ pages (see [Monitoring and on-call](monitoring-and-on-call.md)).
 | 1 GiB hugepages, and at least 2 GiB of memory left for the host operating system | `Prog::Vm::HostNexus#verify_hugepages` fails with "Couldn't set hugepage size to 1G" or "Insufficient memory left for the host OS" |
 | Local disk space under `/var/storage`, optionally more disks mounted under the storage device directory | `prog/learn_storage.rb` records `/var/storage` as the `DEFAULT` device, reserving 5 GiB for the host and 20 GiB for logs, and one device per extra mount. Virtual machine disks live only here, see [Backup and restore](backup-and-restore.md#what-is-not-backed-up) |
 | A globally routable IPv6 prefix of /112 or larger | `prog/learn_network.rb` reads `ip -6 addr show scope global`, keeps addresses in `2000::/3` with a prefix length of 112 or less, and records the largest one as the host's `net6`. Virtual machines get addresses from it. More than one equally large prefix fails the setup. A host with no such address can be set up with `ipv6_disabled: true`, without IPv6 for its virtual machines |
-| Routed IPv4 subnets | Each virtual machine with a public address takes one from the subnets routed to its host. For a host with a provider API the control plane reads them from the API. For any other host it records only the host's own address, so pass the routed subnets as `ipv4_subnets:` |
+| Routed IPv4 subnets | Each virtual machine with a public address takes one from the subnets routed to its host. For a host with a provider API the control plane reads them from the API. For any other host it records only the host's own address, so pass the routed subnets as `ipv4_subnets:`. Virtual machines without a public address can [share the host's](#share-the-hosts-ipv4-address) for outbound connections |
 | Reachable addresses | After setup, `prog/check_ip_reachability.rb` tests that every address it will hand out is reachable and pages after five failed tries |
 | Outbound internet access | Hosts download Cloud Hypervisor, firmware, the storage backend, `node_exporter` and other tools from GitHub releases and distribution mirrors, and install packages with `apt`. See the files named under Source. Mirroring these is possible but nothing in the code supports a mirror setting; it would be a change to `rhizome/` |
 | Inbound SSH from the control plane | `respirate` and `monitor` connect from wherever they run. See [Hardening](hardening.md#host-ssh-access) |
@@ -151,6 +151,75 @@ version must still be in the checksum table.
 After the first host is `accepting` and has an `ubuntu-noble` image, you
 can create virtual machines on it in a project of your own; use that to
 check networking and storage before offering the region.
+
+## Share the host's IPv4 address
+
+A virtual machine without a public IPv4 address cannot reach services that
+only have IPv4, such as GitHub. A host can let these virtual machines use
+its own IPv4 address for outbound connections, and forward single ports of
+that address to them. This is off by default. It changes nothing for
+virtual machines that have a public IPv4 address.
+
+Turn it on for a new host with `shared_ipv4_enabled: true` in
+`Prog::Vm::HostNexus.assemble`. For a host that is already set up, first
+roll out the current host software (see
+[Upgrades](upgrades.md#host-software-rhizome)), then:
+
+```ruby
+host = VmHost["<host ubid>"]
+host.enable_shared_ipv4
+```
+
+This starts a `SetupNftables` strand, which installs the firewall rules on
+the host and then marks the host as sharing its address. Wait until
+`host.reload.shared_ipv4_enabled` is `true`. Virtual machines created after
+that can use the address. One that was set up before can only after the
+next reboot of the host, which sets up its network again. Sharing cannot
+be turned off again.
+
+What the host enforces on the shared address:
+
+- **No outbound mail.** Connections to TCP port 25 are dropped, as one
+  sender of spam would harm the reputation of the address for everyone.
+  IPv6 is not affected.
+- **A connection limit.** A virtual machine can have
+  `SHARED_IPV4_MAX_CONNECTIONS_PER_VM` (default 2048) connections open;
+  new ones above that are dropped. The count starts again from zero when
+  the host reloads its firewall, which happens when a virtual machine is
+  deleted, or created with a public IPv4 address. A change to the setting
+  takes effect only after you restart the control-plane processes with the
+  new value and then run `host.setup_nftables` again for each host that
+  shares its address.
+- **No inbound connections**, from outside or from other virtual machines
+  on the host, except to forwarded ports.
+
+Before turning it on, look for anything that trusts the host's IPv4
+address, such as an allow list: it then also trusts every virtual machine
+that shares the address. Abuse reports for the address can be about any of
+them.
+
+### Forward a port
+
+To make a service reachable over IPv4, forward a port of the host to the
+same port of a virtual machine on it that has no public IPv4 address. The
+host must already share its address. No ports are forwarded by default.
+
+```ruby
+host.add_port_forward(vm: Vm["<vm ubid>"], protocol: "tcp", host_port: 5432)
+host.add_port_forward(vm: Vm["<vm ubid>"], protocol: "udp", host_port: 53)
+host.remove_port_forward(protocol: "udp", host_port: 53)
+```
+
+The virtual machine sees the client's address, and its own firewall rules
+still apply, so they must allow the port. A virtual machine that shares
+the host's address can use the forwarded port too, and appears with that
+address.
+Deleting the virtual machine removes its forwards.
+
+TCP port 22 cannot be forwarded, as the control plane needs it. Do not
+forward another port that the host itself serves: the forward takes it
+over. One range to avoid is TCP 5500 to 5999, which hosts use to copy disks
+to each other (`Prog::Storage::RemoteStorageServer::Nexus::PORT_RANGE`).
 
 ## Service projects and services
 
@@ -276,7 +345,9 @@ fine for virtual machines alone.
   `prog/learn_storage.rb`, `prog/check_ip_reachability.rb`
 - `model/host_provider.rb`, `lib/hosting/*.rb`
 - `clover_admin.rb:2157-2195` and `views/admin/setup_vm_host.erb`
-- `prog/download_boot_image.rb`, `model/vm_host.rb:280`
+- `prog/download_boot_image.rb`, `model/vm_host.rb`
+- Shared IPv4 address: `prog/setup_nftables.rb`,
+  `model/vm_host_port_forward.rb`, `rhizome/host/lib/shared_ipv4_setup.rb`
 - Host downloads: `rhizome/host/lib/vhost_block_backend.rb`,
   `cloud_hypervisor.rb`, `spdk_setup.rb`, `csum_guard_setup.rb` and
   `htcat_setup.rb` in `rhizome/host/lib/`, `node_exporter_setup.rb` in

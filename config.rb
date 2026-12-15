@@ -157,6 +157,9 @@ module Config
   optional :ip_from_header, string
   optional :ubid_routing_stamp, match?(/\A[0-9a-hj-km-np-tv-z]{2}\z/)
   optional :ipv4_subnet_collision_check_disabled, bool
+  # Connections that a VM without a public IPv4 address can have open through the
+  # address its host shares
+  override :shared_ipv4_max_connections_per_vm, 2048, int
 
   # GitHub Runner App
   optional :github_app_name, string

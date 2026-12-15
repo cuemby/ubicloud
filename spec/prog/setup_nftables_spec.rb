@@ -40,5 +40,57 @@ RSpec.describe Prog::SetupNftables do
 
       expect { sn.start }.to exit({"msg" => "nftables was setup"})
     end
+
+    context "when asked to share the host's IPv4 address" do
+      subject(:sn) {
+        described_class.new(Strand.new(stack: [{"subject_id" => vmh.id, "enable_shared_ipv4" => true}], prog: "SetupNftables"))
+      }
+
+      it "marks the host as sharing only after the host has the rules" do
+        expect(sn.sshable).to receive(:_cmd) do |command|
+          expect(JSON.parse(command.shellsplit.last)).to eq("address" => "1.1.1.1", "max_connections_per_vm" => 2048, "port_forwards" => [])
+          expect(vmh.reload.shared_ipv4_enabled).to be false
+        end
+
+        expect { sn.start }.to exit({"msg" => "nftables was setup"})
+        expect(vmh.reload.shared_ipv4_enabled).to be true
+      end
+
+      it "does not mark the host as sharing if installing the rules fails" do
+        expect(sn.sshable).to receive(:_cmd).and_raise(Sshable::SshError.new("setup-nftables.rb", "", "bad rules", 1, nil))
+
+        expect { sn.start }.to raise_error(Sshable::SshError)
+        expect(vmh.reload.shared_ipv4_enabled).to be false
+      end
+    end
+
+    context "when the host shares its IPv4 address" do
+      def shared_ipv4_config
+        config = nil
+        expect(sn.sshable).to receive(:_cmd) do |command|
+          *args, config = command.shellsplit
+          expect(args).to eq ["sudo", "host/bin/setup-nftables.rb", "[]", sn.vm_host.assigned_host_addresses_dataset.select_order_map(:ip).map { it.network.to_s }.to_json]
+        end
+        expect { sn.start }.to exit({"msg" => "nftables was setup"})
+        JSON.parse(config)
+      end
+
+      before { vmh.update(shared_ipv4_enabled: true) }
+
+      it "passes the address and no port forwards by default" do
+        expect(shared_ipv4_config).to eq("address" => "1.1.1.1", "max_connections_per_vm" => 2048, "port_forwards" => [])
+      end
+
+      it "passes the port forwards with the link addresses of the VMs" do
+        vm = create_vm(vm_host_id: vmh.id, local_vetho_ip: "169.254.0.10")
+        vmh.add_port_forward(vm:, protocol: "udp", host_port: 53)
+        vmh.add_port_forward(vm:, protocol: "tcp", host_port: 5432)
+
+        expect(shared_ipv4_config["port_forwards"]).to eq [
+          {"protocol" => "tcp", "host_port" => 5432, "vm_address" => "169.254.0.11"},
+          {"protocol" => "udp", "host_port" => 53, "vm_address" => "169.254.0.11"},
+        ]
+      end
+    end
   end
 end

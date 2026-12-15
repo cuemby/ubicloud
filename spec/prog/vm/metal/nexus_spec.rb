@@ -1787,6 +1787,22 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       expect { nx.destroy }.to hop("prevent_destroy")
     end
 
+    it "stops forwarding host ports to the VM before it deletes the VM" do
+      vm_host.update(shared_ipv4_enabled: true)
+      vm.update(local_vetho_ip: "169.254.0.10")
+      VmHostPortForward.create(vm_host_id: vm_host.id, vm_id: vm.id, protocol: "tcp", host_port: 53)
+      expect(sshable).not_to receive(:_cmd)
+
+      expect { nx.destroy }.to nap(0)
+      expect(vm.vm_host_port_forwards_dataset).to be_empty
+      child = st.children_dataset.first(prog: "SetupNftables")
+      expect(child.stack).to eq [{"subject_id" => vm_host.id}]
+
+      child.update(lease: Time.now + 60)
+      expect { nx.destroy }.to nap(10)
+      expect(vm.display_state).not_to eq("deleting")
+    end
+
     it "absorbs an already deleted errors as a success" do
       expect(sshable).to receive(:_cmd).with("sudo systemctl stop prep_#{nx.vm_name}", timeout: 10, log: :on_error).and_raise(
         Sshable::SshError.new("stop", "", "Failed to stop prep_#{nx.vm_name}.service: Unit prep_#{nx.vm_name}.service not loaded.", 1, nil),
