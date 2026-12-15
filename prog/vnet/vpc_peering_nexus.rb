@@ -14,7 +14,7 @@ class Prog::Vnet::VpcPeeringNexus < Prog::Base
     end
 
     if location.aws? && !PrivateSubnetAwsResource.where(vpc_id: peer_vpc_id).empty?
-      fail Validation::ValidationFailed.new({peer_vpc_id: "#{peer_vpc_id} is the VPC of a Ubicloud private subnet, and peering two Ubicloud VPCs is not supported. Enter the ID of a VPC you manage outside Ubicloud."})
+      fail Validation::ValidationFailed.new({peer_vpc_id: "#{peer_vpc_id} is the VPC of a #{Config.product_name} private subnet, and peering two #{Config.product_name} VPCs is not supported. Enter the ID of a VPC you manage outside #{Config.product_name}."})
     end
 
     if location.gcp?
@@ -28,11 +28,11 @@ class Prog::Vnet::VpcPeeringNexus < Prog::Base
       end
 
       if location.project_id.nil? && !LocationCredentialGcp.where(project_id: peer_account_id, id: Location.where(project_id: nil).select(:id)).empty?
-        fail Validation::ValidationFailed.new({peer_account_id: "#{peer_account_id} is Ubicloud's GCP project. Enter the ID of the GCP project that owns your VPC network."})
+        fail Validation::ValidationFailed.new({peer_account_id: "#{peer_account_id} is #{Config.product_name}'s GCP project. Enter the ID of the GCP project that owns your VPC network."})
       end
 
       unless GcpVpc.where(name: peer_network, location_id: LocationCredentialGcp.where(project_id: peer_account_id).select(:id)).empty?
-        fail Validation::ValidationFailed.new({peer_vpc_id: "#{peer_vpc_id} is a Ubicloud VPC network. Enter a VPC network in your own GCP project."})
+        fail Validation::ValidationFailed.new({peer_vpc_id: "#{peer_vpc_id} is a #{Config.product_name} VPC network. Enter a VPC network in your own GCP project."})
       end
     end
 
@@ -63,7 +63,7 @@ class Prog::Vnet::VpcPeeringNexus < Prog::Base
         location_subnets = PrivateSubnet.where(location_id: private_subnet.location_id).select(:id)
         if VpcPeering.where(private_subnet_id: location_subnets, state: PENDING_STATES).count >= MAX_PENDING_PER_LOCATION
           Clog.emit("VPC peering location ceiling reached", {vpc_peering_location_ceiling: {location: location.ubid, project: private_subnet.project.ubid}})
-          fail CloverError.new(400, "InvalidRequest", "Ubicloud has reached its limit of VPC peering requests waiting to be accepted in #{location.display_name}. Try again later, or contact support@ubicloud.com.")
+          fail CloverError.new(400, "InvalidRequest", "#{Config.product_name} has reached its limit of VPC peering requests waiting to be accepted in #{location.display_name}. Try again later, or contact #{Config.support_email}.")
         end
       end
 

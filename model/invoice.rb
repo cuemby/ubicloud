@@ -34,7 +34,7 @@ class Invoice < Sequel::Model
   end
 
   def filename
-    "Ubicloud-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
+    "#{Config.product_name}-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
   end
 
   %i[subtotal cost].each do |meth|
@@ -81,7 +81,7 @@ class Invoice < Sequel::Model
         "non_eu"
       end
     end
-    "#{begin_time.utc.strftime("%Y/%m")}/#{group}/#{filename}"
+    "#{begin_time.utc.strftime("%Y/%m")}/#{group}/Ubicloud-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
   end
 
   def after_destroy
@@ -263,14 +263,14 @@ class Invoice < Sequel::Model
     github_usage = data.items.select { it.description.include?("GitHub Runner") }.sum(&:cost)
     saved_amount = 9 * github_usage
     if saved_amount > 1
-      messages << "You saved $#{saved_amount.to_i} this month using managed Ubicloud runners instead of GitHub hosted runners!"
+      messages << "You saved $#{saved_amount.to_i} this month using managed #{Config.product_name} runners instead of GitHub hosted runners!"
     end
 
-    Util.send_email(data.billing_email, "Ubicloud #{data.name} Invoice ##{data.invoice_number}",
+    Util.send_email(data.billing_email, "#{Config.product_name} #{data.name} Invoice ##{data.invoice_number}",
       greeting: "Dear #{data.billing_name},",
       body: ["Please find your current invoice ##{data.invoice_number} below.",
         *messages,
-        "If you have any questions, please send us a support request via support@ubicloud.com, and include your invoice number."],
+        "If you have any questions, please send us a support request via #{Config.support_email}, and include your invoice number."],
       button_title: "View Invoice",
       button_link: "#{Config.base_url}#{project.path}/billing#{data.path}",
       attachments: [[filename, pdf]])
@@ -287,7 +287,7 @@ class Invoice < Sequel::Model
         *errors.map { "- #{it}" },
         "The invoice amount of #{data.total} tried be debited from your credit card on file.",
         "To prevent service disruption, please update your payment information within the next two days.",
-        "If you have any questions, please send us a support request via support@ubicloud.com."],
+        "If you have any questions, please send us a support request via #{Config.support_email}."],
       button_title: "Update Payment Method",
       button_link: "#{Config.base_url}#{project.path}/billing")
   end
@@ -296,7 +296,7 @@ class Invoice < Sequel::Model
     pdf = Prawn::Document.new(
       page_size: "A4",
       page_layout: :portrait,
-      info: {Title: filename, Creator: "Ubicloud", CreationDate: created_at},
+      info: {Title: filename, Creator: Config.product_name, CreationDate: created_at},
     )
     # We use external fonts to support all UTF-8 characters
     pdf.font_families.update(
@@ -318,7 +318,7 @@ class Invoice < Sequel::Model
     # Row 1, Left Column: Logo and issuer information
     row_y = pdf.bounds.top
     row = pdf.bounding_box([0, row_y], width: column_width) do
-      path = "public/logo-primary.png"
+      path = "public#{Config.logo_path}"
       pdf.image path, height: 25, position: :left
       pdf.move_down 10
       pdf.text data.issuer_name, style: :semibold, color: dark_gray if data.issuer_name

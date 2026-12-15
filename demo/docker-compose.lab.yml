@@ -1,8 +1,8 @@
 # Overlay for docker-compose.yml that runs a local lab control plane:
 # the image is built from this checkout, OVERRIDE_DIR loads overrides/,
-# PostgreSQL is not published on the host, the console listens on
-# localhost only, and log output is not buffered. Billing stays off because
-# no Stripe key is set.
+# the placeholder brand in overrides/brand/ is applied, PostgreSQL is not
+# published on the host, the console listens on localhost only, and log
+# output is not buffered. Billing stays off because no Stripe key is set.
 # See docs/operator/local-lab.md.
 #
 #   docker compose -f demo/docker-compose.yml -f demo/docker-compose.lab.yml up -d --build
@@ -27,9 +27,20 @@ services:
   app:
     <<: *lab-image
     container_name: !reset null
+    # The placeholder brand: settings in brand.env, images served at /brand
+    env_file: !override
+      - .env
+      - ../overrides/brand/brand.env
+    volumes:
+      - ../overrides/brand:/app/public/brand:ro
     environment:
       OVERRIDE_DIR: /app/overrides
       # Flush stdout per line, so logged email shows up in the logs at once
       SYNC: "1"
+      # Links in emails, such as the logo, point at the lab console
+      BASE_URL: http://localhost:${LAB_CONSOLE_PORT:-3000}
+      # The image has no .git directory, so pass the commit for the source
+      # code link: LAB_GIT_COMMIT_HASH=$(git rev-parse --short=8 HEAD)
+      GIT_COMMIT_HASH: ${LAB_GIT_COMMIT_HASH:-unknown}
     ports: !override
       - 127.0.0.1:${LAB_CONSOLE_PORT:-3000}:3000

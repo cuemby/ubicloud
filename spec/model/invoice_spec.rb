@@ -24,6 +24,15 @@ RSpec.describe Invoice do
     invoice.save_changes
   end
 
+  describe ".filename" do
+    it "names the PDF after the product without changing the storage key" do
+      expect(invoice.filename).to eq("Ubicloud-2025-03-2503-4ddfa430e8-0006.pdf")
+      allow(Config).to receive(:product_name).and_return("Example Cloud")
+      expect(invoice.filename).to eq("Example Cloud-2025-03-2503-4ddfa430e8-0006.pdf")
+      expect(invoice.blob_key).to eq("2025/03/nl/Ubicloud-2025-03-2503-4ddfa430e8-0006.pdf")
+    end
+  end
+
   describe ".blob_key" do
     it "returns path with below_minimum_threshold group when status is below_minimum_threshold" do
       invoice.status = "below_minimum_threshold"
@@ -273,6 +282,13 @@ RSpec.describe Invoice do
 
     def pdf_text
       PDF::Reader.new(StringIO.new(invoice.generate_pdf)).pages.map(&:text).join(" ")
+    end
+
+    it "uses the logo at LOGO_PATH and the product name as the creator" do
+      allow(Config).to receive_messages(logo_path: "/logo-white.png", product_name: "Example Cloud")
+      expect_any_instance_of(Prawn::Document).to receive(:image).with("public/logo-white.png", height: 25, position: :left)
+      info = PDF::Reader.new(StringIO.new(invoice.generate_pdf)).info
+      expect(info[:Creator]).to eq("Example Cloud")
     end
 
     it "renders the discount label for line items with a discount" do

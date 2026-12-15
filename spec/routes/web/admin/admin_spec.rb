@@ -3896,6 +3896,22 @@ RSpec.describe CloverAdmin do
     expect(page.title).to eq "Ubicloud Admin - Vm #{vm.ubid}"
   end
 
+  it "uses the product name in the title and navigation bar" do
+    allow(Config).to receive(:product_name).and_return("Example Cloud")
+    visit "/"
+    expect(page.title).to eq "Example Cloud Admin"
+    expect(page.find(".navbar-brand").text).to eq "Example Cloud Admin"
+  end
+
+  it "replaces the accent and link colours when PRIMARY_COLOR is set" do
+    visit "/"
+    expect(page.html).not_to include("<style>")
+
+    allow(Config).to receive(:primary_color).and_return("#2563eb")
+    visit "/"
+    expect(page.find("head style", visible: :all).native.text).to eq(Branding.admin_style)
+  end
+
   it "shows footer with the commit hash" do
     now = Time.now.utc
     expect(Time).to receive(:now).and_return(now).at_least(:once)
@@ -3903,6 +3919,13 @@ RSpec.describe CloverAdmin do
     visit "/"
     expect(page).to have_content(now.to_s)
     expect(page).to have_content(/commit: abc1234/)
+    expect(page).to have_link("abc1234", href: "https://github.com/ubicloud/ubicloud/commit/abc1234")
+  end
+
+  it "links the commit hash in the footer to SOURCE_CODE_URL" do
+    allow(Config).to receive_messages(git_commit_hash: "abc1234", source_code_url: "https://git.example.com/cloud")
+    visit "/"
+    expect(page).to have_link("abc1234", href: "https://git.example.com/cloud/commit/abc1234")
   end
 
   it "shows footer without the commit hash" do

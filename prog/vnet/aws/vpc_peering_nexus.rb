@@ -53,7 +53,7 @@ class Prog::Vnet::Aws::VpcPeeringNexus < Prog::Base
     end
     record_connection(pcx)
     if !location.byoc && pcx.requester_vpc_info.owner_id == vpc_peering.peer_account_id
-      fail_peering("Account #{vpc_peering.peer_account_id} is Ubicloud's own AWS account. Delete this peering and create it again with the ID of the AWS account that owns your VPC.")
+      fail_peering("Account #{vpc_peering.peer_account_id} is #{Config.product_name}'s own AWS account. Delete this peering and create it again with the ID of the AWS account that owns your VPC.")
     end
     hop_wait_connection_created
   end
@@ -88,7 +88,7 @@ class Prog::Vnet::Aws::VpcPeeringNexus < Prog::Base
       end
       claim_peer_cidrs(cidrs)
       if vpc_peering.peer_cidrs.empty?
-        fail_peering("None of the CIDR blocks of VPC #{vpc_peering.peer_vpc_id} (#{cidrs.join(", ")}) can be routed. Ubicloud routes only private (RFC 1918) CIDR blocks that overlap neither this private subnet nor a block another VPC peering of this private subnet already routes. Delete this peering, then create it again once no other peering routes those blocks, or peer a VPC with other private CIDR blocks.")
+        fail_peering("None of the CIDR blocks of VPC #{vpc_peering.peer_vpc_id} (#{cidrs.join(", ")}) can be routed. #{Config.product_name} routes only private (RFC 1918) CIDR blocks that overlap neither this private subnet nor a block another VPC peering of this private subnet already routes. Delete this peering, then create it again once no other peering routes those blocks, or peer a VPC with other private CIDR blocks.")
       end
       vpc_peering.update(state: "configuring")
       hop_configure
@@ -247,7 +247,7 @@ class Prog::Vnet::Aws::VpcPeeringNexus < Prog::Base
         end
         nap 5
       end
-      fail_peering("A peering connection between VPC #{peer} and this Ubicloud VPC already exists (#{pcx.vpc_peering_connection_id}), requested from your account. Delete it in AWS, then delete this peering and create it again.")
+      fail_peering("A peering connection between VPC #{peer} and this #{Config.product_name} VPC already exists (#{pcx.vpc_peering_connection_id}), requested from your account. Delete it in AWS, then delete this peering and create it again.")
     else
       nap 5
     end
@@ -262,7 +262,7 @@ class Prog::Vnet::Aws::VpcPeeringNexus < Prog::Base
       fail_peering("The AWS account of this location has reached its limit of VPC peering requests. Accept or delete pending requests in that account, then delete this peering and create it again. AWS said: #{e.message}")
     end
     Clog.emit("VPC peering quota exceeded", {vpc_peering_quota_exceeded: {ubid: vpc_peering.ubid, location: location.ubid, error_code: e.code}})
-    vpc_peering.update(state_message: "Ubicloud has reached the AWS limit for pending peering requests in this region. The request is sent automatically when capacity frees up.")
+    vpc_peering.update(state_message: "#{Config.product_name} has reached the AWS limit for pending peering requests in this region. The request is sent automatically when capacity frees up.")
     register_deadline("wait_acceptance", 60 * 60, allow_extension: 60 * 60, page: "warning", message: "send peering request after AWS quota frees up")
     nap 5 * 60
   end
@@ -368,8 +368,8 @@ class Prog::Vnet::Aws::VpcPeeringNexus < Prog::Base
   def active_warnings(accepter, dns_ok)
     unrouted = accepter - vpc_peering.peer_cidrs.map(&:to_s)
     msgs = []
-    msgs << "Not routed: #{unrouted.join(", ")}. Ubicloud routes only private (RFC 1918) CIDR blocks that overlap neither this private subnet nor a block another VPC peering of this private subnet already routes." unless unrouted.empty?
-    msgs << "Private DNS is off: turn on DNS hostnames and DNS resolution for VPC #{vpc_peering.peer_vpc_id}. Until then the database hostname resolves to its public address from your VPC and traffic does not use the peering. Ubicloud retries every 15 minutes." unless dns_ok
+    msgs << "Not routed: #{unrouted.join(", ")}. #{Config.product_name} routes only private (RFC 1918) CIDR blocks that overlap neither this private subnet nor a block another VPC peering of this private subnet already routes." unless unrouted.empty?
+    msgs << "Private DNS is off: turn on DNS hostnames and DNS resolution for VPC #{vpc_peering.peer_vpc_id}. Until then the database hostname resolves to its public address from your VPC and traffic does not use the peering. #{Config.product_name} retries every 15 minutes." unless dns_ok
     msgs.empty? ? nil : msgs.join(" ")
   end
 

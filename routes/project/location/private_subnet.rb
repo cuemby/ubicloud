@@ -108,9 +108,9 @@ class Clover
               Serializers::VpcPeering.serialize(vp)
             else
               flash["notice"] = if @location.aws?
-                "Ubicloud is requesting the peering. Accept it in AWS account #{vp.peer_account_id} when it appears below."
+                "#{Config.product_name} is requesting the peering. Accept it in AWS account #{vp.peer_account_id} when it appears below."
               else
-                "Ubicloud is adding its side of the peering. Then create your side in GCP project #{vp.peer_account_id} with the command that appears below."
+                "#{Config.product_name} is adding its side of the peering. Then create your side in GCP project #{vp.peer_account_id} with the command that appears below."
               end
               r.redirect ps, "/vpc-peering"
             end

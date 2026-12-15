@@ -6,18 +6,21 @@
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="icon" href="<%= Config.favicon_path %>" type="<%= Branding.favicon_type %>">
     <% @page_title ||= @autoforme_action.title if @autoforme_action %>
 
-    <title>Ubicloud Admin<%= " - " if @page_title %><%= @page_title %></title>
+    <title><%= Config.product_name %> Admin<%= " - " if @page_title %><%= @page_title %></title>
 
     <link rel="stylesheet" href="/admin/app.css?m=<%= File.mtime("public/admin/app.css").to_i %>">
+    <% if (primary_style_html = Branding.admin_style) %>
+      <style><%== primary_style_html %></style>
+    <% end %>
   </head>
 
   <body>
     <nav class="navbar" role="navigation">
       <div class="container">
-        <a class="navbar-brand" href="/">Ubicloud Admin</a>
+        <a class="navbar-brand" href="/"><%= Config.product_name %> Admin</a>
 
         <% if rodauth.logged_in? %>
           <% form(id: "ubid_form", action: "/") do |f| %>
@@ -63,7 +66,7 @@
           <span id="theme-switcher">Theme:<% current_theme = session["theme"] || "system" %> <% %w[light dark system].each do |theme| %><%== form({action: "/theme/#{theme}", method: :post, class: ("current" if theme == current_theme)}, button: theme.capitalize) %><% end %></span>
 
           <% if (commit = Config.git_commit_hash) %>
-            <span>commit: <a href="https://github.com/ubicloud/ubicloud/commit/<%= commit %>" target="_blank"><%= commit %></a></span>
+            <span>commit: <a href="<%= Config.source_code_url %>/commit/<%= commit %>" target="_blank"><%= commit %></a></span>
           <% end %>
         </div>
       </footer>

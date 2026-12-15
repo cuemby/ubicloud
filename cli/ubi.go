@@ -14,6 +14,11 @@ import (
 )
 
 var version = "undefined"
+
+// The API URL used when UBI_URL is not set. Set it at build time with
+// -ldflags "-X main.defaultURL=https://api.example.com/cli".
+var defaultURL = "https://api.ubicloud.com/cli"
+
 var allowConfirmation bool = true
 var debugEnabled = os.Getenv("UBI_DEBUG") == "1"
 
@@ -30,7 +35,7 @@ func baseURL() string {
 	if url := os.Getenv("UBI_URL"); url != "" {
 		return url
 	}
-	return "https://api.ubicloud.com/cli"
+	return defaultURL
 }
 
 type Client struct {

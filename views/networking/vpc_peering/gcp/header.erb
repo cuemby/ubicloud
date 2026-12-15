@@ -7,15 +7,15 @@
 
   <p class="text-gray-500 mt-2">
     Connect this subnet's VPC network to a VPC network in your own GCP project so your applications reach it over
-    private addresses. Ubicloud adds its side of the peering; you create the matching side in your project.
+    private addresses. <%= Config.product_name %> adds its side of the peering; you create the matching side in your project.
   </p>
 </div>
 
 <%== part(
   "components/kv_data_card",
   data: [
-    ["Ubicloud project", ps.location.location_credential_gcp.project_id, {copyable: true}],
-    ["Ubicloud VPC network", ps.gcp_vpc.name, {copyable: true}],
+    ["#{Config.product_name} project", ps.location.location_credential_gcp.project_id, {copyable: true}],
+    ["#{Config.product_name} VPC network", ps.gcp_vpc.name, {copyable: true}],
     ["CIDR", ps.net4.to_s, {copyable: true}]
   ]
 ) %>

@@ -75,7 +75,7 @@ class Prog::Vnet::Gcp::VpcPeeringNexus < Prog::Base
         record_add_delay(message)
         nap_hop(5 * 60, :add_peering)
       end
-      fail_peering("GCP could not add Ubicloud's side of the peering with network #{peer_network} in project #{peer_project}. #{overlap_hint} Delete this peering and create it again. GCP said: #{message}")
+      fail_peering("GCP could not add #{Config.product_name}'s side of the peering with network #{peer_network} in project #{peer_project}. #{overlap_hint} Delete this peering and create it again. GCP said: #{message}")
     end
     hop_wait_peering_created
   end
@@ -89,7 +89,7 @@ class Prog::Vnet::Gcp::VpcPeeringNexus < Prog::Base
 
   label def wait
     unless (peering = our_peering)
-      fail_peering("Ubicloud's side of the peering (#{peering_name}) no longer exists in GCP, so traffic does not flow. Delete this peering and create it again.")
+      fail_peering("#{Config.product_name}'s side of the peering (#{peering_name}) no longer exists in GCP, so traffic does not flow. Delete this peering and create it again.")
     end
     check_peer_network!(peering)
 
@@ -247,7 +247,7 @@ class Prog::Vnet::Gcp::VpcPeeringNexus < Prog::Base
 
   def record_add_delay(message)
     Clog.emit("GCP refused to add a VPC peering, will retry", {gcp_vpc_peering_add_delayed: {ubid: vpc_peering.ubid, error: message}})
-    vpc_peering.update(state_message: "Ubicloud could not add its side of the peering yet and retries every 5 minutes. GCP said: #{message}")
+    vpc_peering.update(state_message: "#{Config.product_name} could not add its side of the peering yet and retries every 5 minutes. GCP said: #{message}")
   end
 
   def remove_retry(message)

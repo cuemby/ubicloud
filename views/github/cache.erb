@@ -76,7 +76,7 @@
                       name="ubids[]"
                       value="<%= entry.ubid %>"
                       form="delete-selected-form"
-                      class="h-4 w-4 rounded border-gray-300 text-orange-600 focus:ring-orange-600"
+                      class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-600"
                       id="delete-cache-entry-<%= entry.ubid %>"
                     >
 
@@ -129,8 +129,8 @@
 
                   <p class="leading-6">
                     Check out
-                    <a href="https://www.ubicloud.com/docs/github-actions-integration/ubicloud-cache" class="text-orange-500 font-medium">our documentation</a>
-                    to use Ubicloud Cache for faster caching.
+                    <a href="<%= Config.docs_url %>/github-actions-integration/ubicloud-cache" class="text-primary-500 font-medium">our documentation</a>
+                    to use <%= Config.product_name %> Cache for faster caching.
                   </p>
                 </div>
               </td>

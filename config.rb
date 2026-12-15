@@ -94,6 +94,27 @@ module Config
 
   override :base_url, "http://localhost:9292", string
   override :admin_url, "http://admin.localhost:9292", string
+
+  # Branding. The defaults are the values of the Ubicloud managed service.
+  override :product_name, "Ubicloud", string
+  override :support_email, "support@ubicloud.com", string
+  override :website_url, "https://www.ubicloud.com", string
+  override :docs_url, "#{Config.website_url}/docs", string
+  override :changelog_url, "#{Config.docs_url}/changelog?ref=console", string
+  override :support_url, "#{Config.docs_url}/about/support", string
+  override :terms_of_service_url, "#{Config.docs_url}/about/terms-of-service", string
+  override :privacy_policy_url, "#{Config.docs_url}/about/privacy-policy", string
+  # Repository of the source code that this control plane runs
+  override :source_code_url, "https://github.com/ubicloud/ubicloud", string
+  # Show a link to the running commit's source code in the console
+  override :show_source_code_link, false, bool
+  # Paths of images served from public/
+  override :logo_path, "/logo-primary.png", string
+  override :logo_white_path, "/logo-white.png", string
+  override :favicon_path, "/favicon.ico", string
+  # Shade 600 of the primary colour, as #rrggbb. Unset keeps the default orange.
+  optional :primary_color, match?(/\A#\h{6}\z/)
+
   override :database_timeout, 10, int
   override :database_timeout_web, Config.database_timeout, int
   override :database_timeout_respirate, Config.database_timeout, int

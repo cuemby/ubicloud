@@ -86,7 +86,7 @@ class CloverAdmin < Roda
 
   plugin :content_security_policy do |csp|
     csp.default_src :none
-    csp.style_src :self
+    csp.style_src :self, *Branding.csp_style_sources(Branding.admin_style)
     csp.img_src :self    # /favicon.ico
     csp.script_src :self # webauthn
     csp.form_action :self

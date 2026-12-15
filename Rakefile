@@ -337,13 +337,20 @@ cli_version = lambda do
   File.read("cli/version.txt").chomp
 end
 
+# UBI_DEFAULT_URL sets the API URL that ubi uses when UBI_URL is not set
+cli_ldflags = lambda do |version|
+  flags = "-X main.version=#{version}"
+  flags += " -X main.defaultURL=#{ENV["UBI_DEFAULT_URL"]}" if ENV["UBI_DEFAULT_URL"]
+  flags
+end
+
 write_cli_makefile = lambda do |filename, version = cli_version.call|
-  File.write(filename, "all:\n\tgo build -ldflags '-X main.version=#{version}' -tags osusergo,netgo")
+  File.write(filename, "all:\n\tgo build -ldflags '#{cli_ldflags.call(version)}' -tags osusergo,netgo")
 end
 
 desc "Compile cli/ubi binary for current platform"
 task "ubi" do
-  sh("cd cli && go build -ldflags '-X main.version=#{cli_version.call}' -tags osusergo,netgo")
+  sh("cd cli && go build -ldflags '#{cli_ldflags.call(cli_version.call)}' -tags osusergo,netgo")
 end
 
 desc "Update ubicloud/cli checkout in ../cli"
@@ -372,7 +379,7 @@ task "ubi-release" do
         filename = "ubi-#{os}-#{arch}-#{version}"
         exe_filename = "ubi#{".exe" if os == "windows"}"
 
-        sh("env GOOS=#{os} GOARCH=#{arch} go build -ldflags '-s -w -X main.version=#{version}' -o #{exe_filename} -tags osusergo,netgo")
+        sh("env GOOS=#{os} GOARCH=#{arch} go build -ldflags '-s -w #{cli_ldflags.call(version)}' -o #{exe_filename} -tags osusergo,netgo")
 
         if os == "windows"
           sh("zip", "#{filename}.zip", "ubi.exe")
@@ -401,6 +408,24 @@ end
 desc "Annotate Sequel models"
 task "annotate" do
   task_runner.call("test", "annotate")
+end
+
+desc "Write openapi/openapi.yml to OUTPUT with PRODUCT_NAME, SUPPORT_EMAIL, WEBSITE_URL and API_URL"
+task "openapi_branded" do
+  require "json"
+  output = ENV.fetch("OUTPUT")
+  yaml = File.read("openapi/openapi.yml")
+  {
+    "  description: " => ENV["PRODUCT_NAME"]&.then { "API for managing resources on #{it}" },
+    "    url: " => ENV["WEBSITE_URL"]&.then { it.end_with?("/") ? it : "#{it}/" },
+    "    email: " => ENV["SUPPORT_EMAIL"],
+    "  - url: " => ENV["API_URL"],
+  }.each do |prefix, value|
+    next unless value
+
+    yaml.sub!(/^#{Regexp.escape(prefix)}.*$/) { "#{prefix}#{value.to_json}" } || raise("#{prefix.strip} not found in openapi/openapi.yml")
+  end
+  File.write(output, yaml)
 end
 
 desc "Build sdk gem"

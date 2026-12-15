@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+require "base64"
+require "openssl"
+require "rack/mime"
+
+# Values derived from the branding settings in Config.
+module Branding
+  FAVICON_TYPES = {".ico" => "image/x-icon"}.freeze
+
+  # How far each shade of the primary colour palette moves from
+  # PRIMARY_COLOR, which is shade 600, towards white (positive) or black
+  # (negative).
+  PRIMARY_SHADES = {
+    50 => 0.95, 100 => 0.9, 200 => 0.75, 300 => 0.6, 400 => 0.35, 500 => 0.15, 600 => 0,
+    700 => -0.15, 800 => -0.3, 900 => -0.45, 950 => -0.65,
+  }.freeze
+
+  # The colours of the default palette, Tailwind's orange, used in emails,
+  # which cannot use the console's CSS variables.
+  DEFAULT_EMAIL_COLORS = {primary: "#ea580c", background: "#fef4ea"}.freeze
+
+  def self.favicon_type
+    ext = File.extname(Config.favicon_path).downcase
+    FAVICON_TYPES.fetch(ext) { Rack::Mime.mime_type(ext) }
+  end
+
+  # The palette derived from PRIMARY_COLOR, as a hash of shade to
+  # [red, green, blue].
+  def self.primary_palette(hex = Config.primary_color)
+    rgb = hex.delete_prefix("#").scan(/../).map { it.to_i(16) }
+    PRIMARY_SHADES.transform_values do |amount|
+      target = amount.positive? ? 255 : 0
+      rgb.map { (it + ((target - it) * amount.abs)).round }
+    end
+  end
+
+  def self.primary_hex(shade)
+    "#%02x%02x%02x" % primary_palette.fetch(shade)
+  end
+
+  # CSS that replaces the console's default primary colour variables, or
+  # nil if PRIMARY_COLOR is not set.
+  def self.console_style
+    return unless Config.primary_color
+
+    variables = primary_palette.map { |shade, rgb| "--color-primary-#{shade}:#{rgb.join(" ")};" }
+    ":root{#{variables.join}}"
+  end
+
+  # CSS that replaces the admin site's accent and link colours, or nil if
+  # PRIMARY_COLOR is not set.
+  def self.admin_style
+    return unless Config.primary_color
+
+    "body{--accent:#{primary_hex(600)};--link:#{primary_hex(700)}}" \
+      "@container style(--theme: dark){body{--link:#{primary_hex(400)}}}"
+  end
+
+  def self.email_colors
+    return DEFAULT_EMAIL_COLORS unless Config.primary_color
+
+    {primary: primary_hex(600), background: primary_hex(50)}
+  end
+
+  # The commit this control plane runs, or nil if it is not known.
+  def self.source_code_commit
+    commit = Config.git_commit_hash
+    commit unless commit.nil? || commit == "unknown"
+  end
+
+  # Link to the source code of the commit this control plane runs, or to
+  # the repository if the commit is not known.
+  def self.source_code_link
+    (commit = source_code_commit) ? "#{Config.source_code_url}/tree/#{commit}" : Config.source_code_url
+  end
+
+  def self.source_code_label
+    (commit = source_code_commit) ? "Source code (#{commit})" : "Source code"
+  end
+
+  # Content-Security-Policy sources that allow an inline style element
+  # with the given CSS, if any.
+  def self.csp_style_sources(css)
+    css ? ["'sha256-#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(css))}'"] : []
+  end
+end

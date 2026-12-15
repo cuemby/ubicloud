@@ -12,6 +12,8 @@ a running cloud.
   Docker Compose, billing off, and an `OVERRIDE_DIR` loaded.
 - [Keeping a fork in sync with upstream](upstream-sync.md): CI on
   GitHub-hosted runners and a weekly merge of upstream `main`.
+- [Branding](branding.md): the settings for the product name, support
+  address, links, logos, colour and source code link.
 
 ## Not written yet
 

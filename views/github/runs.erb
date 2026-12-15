@@ -79,7 +79,7 @@
                     <div class="font-medium text-gray-900 min-[1640px]:max-w-md truncate">
                       <a
                         href="<%= run_path_prefix %>/<%= run.create_date %>/<%= run.run_id %>/<%= run.run_attempt %>"
-                        class="text-orange-600 hover:text-orange-700"
+                        class="text-primary-600 hover:text-primary-700"
                       >
                         <%= run.display_title %>
                       </a>
@@ -124,7 +124,7 @@
       <div class="px-4 py-3 sm:px-6 flex justify-end">
         <a
           href="?<%= to_query_string(@older_runs_params) %>"
-          class="text-sm font-medium text-orange-600 hover:underline"
+          class="text-sm font-medium text-primary-600 hover:underline"
         >
           Older Runs
         </a>

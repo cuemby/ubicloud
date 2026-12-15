@@ -34,7 +34,7 @@ hostname = pls.private_hostname %>
                   class="
                     block w-full rounded-md border-0 py-1.5 shadow-sm ring-1 ring-inset text-sm sm:leading-6
                     text-gray-900 ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset
-                    focus:ring-orange-600
+                    focus:ring-primary-600
                   "
                 >
 
@@ -66,7 +66,7 @@ hostname = pls.private_hostname %>
 
       <p class="mt-2 text-sm text-gray-500">
         Lets consumers reach the attached PostgreSQL resource by its own private hostname through the endpoint. The name
-        is set when a resource whose DNS zone Ubicloud serves is attached. Ubicloud publishes the verification TXT
+        is set when a resource whose DNS zone <%= Config.product_name %> serves is attached. <%= Config.product_name %> publishes the verification TXT
         record and AWS checks it; there is nothing to configure.
       </p>
     </div>
@@ -98,7 +98,7 @@ hostname = pls.private_hostname %>
           ["Private hostname", hostname || "Attach a PostgreSQL resource", {copyable: !hostname.nil?}]
         ]) %>
         <p class="text-sm text-gray-500">
-          No private DNS name. Attach a PostgreSQL resource whose DNS zone Ubicloud serves and the name is derived from
+          No private DNS name. Attach a PostgreSQL resource whose DNS zone <%= Config.product_name %> serves and the name is derived from
           its private hostname.
         </p>
       <% end %>

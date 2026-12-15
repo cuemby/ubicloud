@@ -6,10 +6,13 @@
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="icon" href="<%= Config.favicon_path %>" type="<%= Branding.favicon_type %>">
 
-    <title><%= ["Ubicloud", @page_title].compact.join(" - ") %></title>
+    <title><%= [Config.product_name, @page_title].compact.join(" - ") %></title>
     <%== assets(:css) %>
+    <% if (primary_style_html = Branding.console_style) %>
+      <style><%== primary_style_html %></style>
+    <% end %>
 
     <script
       src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"

@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+RSpec.describe Branding do
+  describe ".favicon_type" do
+    it "is image/x-icon for an .ico file" do
+      expect(described_class.favicon_type).to eq("image/x-icon")
+    end
+
+    it "follows the file extension for other files" do
+      allow(Config).to receive(:favicon_path).and_return("/brand/favicon.PNG")
+      expect(described_class.favicon_type).to eq("image/png")
+    end
+  end
+
+  describe ".primary_palette" do
+    it "uses the colour as shade 600 and blends the other shades towards white and black" do
+      palette = described_class.primary_palette("#2563eb")
+      expect(palette.keys).to eq([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950])
+      expect(palette[600]).to eq([37, 99, 235])
+      expect(palette[50]).to eq([244, 247, 254])
+      expect(palette[950]).to eq([13, 35, 82])
+    end
+  end
+
+  context "without PRIMARY_COLOR" do
+    it "keeps the default styles and colours" do
+      expect(described_class.console_style).to be_nil
+      expect(described_class.admin_style).to be_nil
+      expect(described_class.email_colors).to eq(primary: "#ea580c", background: "#fef4ea")
+      expect(described_class.csp_style_sources(described_class.console_style)).to eq([])
+    end
+  end
+
+  context "with PRIMARY_COLOR" do
+    before do
+      allow(Config).to receive(:primary_color).and_return("#2563eb")
+    end
+
+    it "replaces the console's primary colour variables" do
+      expect(described_class.console_style).to start_with(":root{--color-primary-50:244 247 254;")
+      expect(described_class.console_style).to include("--color-primary-600:37 99 235;")
+    end
+
+    it "replaces the admin site's accent and link colours" do
+      expect(described_class.admin_style).to eq("body{--accent:#2563eb;--link:#1f54c8}@container style(--theme: dark){body{--link:#719af2}}")
+    end
+
+    it "derives the email colours" do
+      expect(described_class.email_colors).to eq(primary: "#2563eb", background: "#f4f7fe")
+    end
+
+    it "returns the CSP hash source of the inline style" do
+      # printf '%s' ':root{--color-primary-600:37 99 235;}' | openssl dgst -sha256 -binary | base64
+      expect(described_class.csp_style_sources(":root{--color-primary-600:37 99 235;}")).to eq(["'sha256-dMRVWDAsdL+RsQtWgDc2fHDn5afMeowqrlXPYmMjnwo='"])
+    end
+  end
+
+  describe "source code link" do
+    before do
+      allow(Config).to receive(:source_code_url).and_return("https://git.example.com/cloud")
+    end
+
+    it "points at the running commit when it is known" do
+      allow(Config).to receive(:git_commit_hash).and_return("abc12345")
+      expect(described_class.source_code_commit).to eq("abc12345")
+      expect(described_class.source_code_link).to eq("https://git.example.com/cloud/tree/abc12345")
+      expect(described_class.source_code_label).to eq("Source code (abc12345)")
+    end
+
+    it "points at the repository when the commit is not known" do
+      [nil, "unknown"].each do |commit|
+        allow(Config).to receive(:git_commit_hash).and_return(commit)
+        expect(described_class.source_code_commit).to be_nil
+        expect(described_class.source_code_link).to eq("https://git.example.com/cloud")
+        expect(described_class.source_code_label).to eq("Source code")
+      end
+    end
+  end
+end

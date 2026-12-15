@@ -21,5 +21,9 @@ overridable this way.
 OVERRIDE_DIR=overrides bundle exec rspec overrides/spec
 ```
 
+`brand/` holds a neutral placeholder brand: `brand.env` sets the
+branding settings, and the images it points at are served at `/brand` by
+the local lab. See `docs/operator/branding.md`.
+
 See `docs/operator/local-lab.md` for running a local control plane with these
 overrides loaded.

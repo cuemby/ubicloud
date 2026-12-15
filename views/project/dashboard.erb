@@ -97,14 +97,14 @@ cards = [
     "hero-document-text",
     "Documentation",
     "Learn more about our managed services and detailed architecture by exploring our documentation.",
-    "https://www.ubicloud.com/docs",
+    Config.docs_url,
     true
   ],
   [
     "hero-envelope",
     "Get Support",
-    "If you need any help with Ubicloud, reach out to our support team for help at support@ubicloud.com.",
-    "https://www.ubicloud.com/docs/about/support",
+    "If you need any help with #{Config.product_name}, reach out to our support team for help at #{Config.support_email}.",
+    Config.support_url,
     true
   ]
 ].select(&check_perms) %>
@@ -124,7 +124,7 @@ cards = [
           <div class="px-4 py-5 sm:p-6">
             <dt class="truncate text-sm font-medium text-gray-900"><%= title %></dt>
 
-            <dd class="mt-1 text-3xl font-semibold tracking-tight text-orange-600">
+            <dd class="mt-1 text-3xl font-semibold tracking-tight text-primary-600">
               <%= count %>
             </dd>
           </div>
@@ -144,11 +144,11 @@ cards = [
       <div
         class="
           rounded-lg shadow group relative bg-white p-6 focus-within:ring-2 focus-within:ring-inset
-          focus-within:ring-orange-600
+          focus-within:ring-primary-600
         "
       >
         <div>
-          <span class="inline-flex rounded-lg p-3 bg-orange-50 text-orange-700 ring-4 ring-white">
+          <span class="inline-flex rounded-lg p-3 bg-primary-50 text-primary-700 ring-4 ring-white">
             <%== part("components/icon", name: icon) %>
           </span>
         </div>
