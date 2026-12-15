@@ -19,6 +19,27 @@ a running cloud.
   off.
 - [Locations](locations.md): adding locations, the PostgreSQL and
   Kubernetes locations, hiding the seeded locations, and rollout stages.
+- [Production install](production-install.md): the web, respirate and
+  monitor processes, required settings, first migration and first
+  administrator, and sizing guidance.
+- [Control-plane database](control-plane-database.md): PostgreSQL
+  requirements, the password role, connection settings, high availability
+  options and what breaks when the database is down.
+- [Region bring-up](region-bring-up.md): host requirements, providers,
+  adding a location and hosts, the per-region service projects, and spread
+  rules.
+- [External services](external-services.md): DNS zones, ACME, SMTP,
+  S3-compatible buckets, incident paging and heartbeat, Stripe and the
+  GitHub App.
+- [Monitoring and on-call](monitoring-and-on-call.md): logs, pages,
+  heartbeat and metrics, what to alert on, and starter runbooks.
+- [Upgrades](upgrades.md): deploying a control-plane version, migrations,
+  host software and boot image rollouts, and rollback limits.
+- [Backup and restore](backup-and-restore.md): the control-plane database,
+  customer PostgreSQL backups, and what is not backed up.
+- [Hardening](hardening.md): network exposure, the admin site and its audit
+  logs, secrets and rotation, database roles, host SSH access and security
+  fixes.
 
 ## Not written yet
 
@@ -26,20 +47,6 @@ The topics below are planned. Each is a heading only for now.
 
 ### Architecture overview
 
-### Production deployment
-
 ### Configuration reference
 
-### Database setup and migrations
-
-### Adding hosts and providers
-
 ### Customising behaviour with OVERRIDE_DIR
-
-### Upgrades
-
-### Backups and recovery
-
-### Monitoring and alerting
-
-### Security hardening
