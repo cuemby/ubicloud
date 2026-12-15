@@ -1,0 +1,64 @@
+name: JavaScript CI (GitHub-hosted runners)
+
+# Runs the same checks as javascript-ci.yml on GitHub-hosted runners, for
+# forks that cannot use the runner labels in that workflow. When
+# javascript-ci.yml or .github/actions/setup-clover changes, update this file
+# to match.
+# The runner label can be changed with the CI_RUNNER repository variable.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mise.toml'
+      - 'assets/js/**'
+      - 'assets/css/tailwind.css'
+      - 'tailwind.config.js'
+      - 'views/**'
+      - 'clover.rb'
+      - 'spec/javascript_test.rb'
+      - '.github/workflows/hosted-javascript-ci.yml'
+      - '.github/workflows/javascript-ci.yml'
+      - '.github/actions/setup-clover/action.yml'
+  pull_request:
+    paths:
+      - 'mise.toml'
+      - 'assets/js/**'
+      - 'assets/css/tailwind.css'
+      - 'tailwind.config.js'
+      - 'views/**'
+      - 'clover.rb'
+      - 'spec/javascript_test.rb'
+      - '.github/workflows/hosted-javascript-ci.yml'
+      - '.github/workflows/javascript-ci.yml'
+      - '.github/actions/setup-clover/action.yml'
+
+jobs:
+  javascript-ci:
+    if: github.repository != 'ubicloud/ubicloud'
+    name: JavaScript CI
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Clover
+      uses: $/.github/actions/setup-clover
+      with:
+        setup-node: true
+
+    # The tests check visibility, which depends on the Tailwind CSS
+    - name: Build assets
+      run: npm run prod
+
+    - name: Run JavaScript tests
+      run: bundle exec rake javascript_test
