@@ -412,17 +412,18 @@ end
 
 desc "Write openapi/openapi.yml to OUTPUT with PRODUCT_NAME, SUPPORT_EMAIL, WEBSITE_URL and API_URL"
 task "openapi_branded" do
+  require "json"
   output = ENV.fetch("OUTPUT")
   yaml = File.read("openapi/openapi.yml")
   {
-    "  description: API for managing resources on " => ENV["PRODUCT_NAME"],
+    "  description: " => ENV["PRODUCT_NAME"]&.then { "API for managing resources on #{it}" },
     "    url: " => ENV["WEBSITE_URL"]&.then { it.end_with?("/") ? it : "#{it}/" },
     "    email: " => ENV["SUPPORT_EMAIL"],
     "  - url: " => ENV["API_URL"],
   }.each do |prefix, value|
     next unless value
 
-    yaml.sub!(/^#{Regexp.escape(prefix)}.*$/) { "#{prefix}#{value}" } || raise("#{prefix.strip} not found in openapi/openapi.yml")
+    yaml.sub!(/^#{Regexp.escape(prefix)}.*$/) { "#{prefix}#{value.to_json}" } || raise("#{prefix.strip} not found in openapi/openapi.yml")
   end
   File.write(output, yaml)
 end
