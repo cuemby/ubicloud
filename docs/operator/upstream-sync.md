@@ -90,14 +90,56 @@ for workflow in build.yml ci.yml cla.yml cli-ci.yml csi-build.yml \
 done
 ```
 
-GitHub only knows a workflow after it has been triggered once, so for
-workflows that have never run, such as those limited to changes under
-certain paths, `gh workflow disable` reports `not found`. Run the loop again
-when one of them first appears with a queued run, and cancel that run.
+GitHub only lists a workflow after an event has created a run for it, so
+`gh workflow disable` reports `not found` for a workflow that has never run,
+and `gh workflow run` fails the same way. Check what the fork knows about:
+
+```sh
+gh workflow list --all --repo OWNER/REPO
+```
+
+To register a workflow without editing its file, trigger it once from a
+throwaway pull request, then disable it and cancel the run it started:
+
+1. Push a branch that adds a new file under each path the workflow filters
+   on (for example `rhizome/` or `kubernetes/csi/`), and open a pull request
+   from it. Do not edit the upstream workflow files themselves.
+2. Comment on that pull request to register `trigger-e2e.yml`, which runs on
+   comments and skips itself unless the comment starts with `/run-e2e`.
+3. List the new workflows with `gh workflow list --all`, disable each one by
+   its ID, and cancel its queued runs with `gh run cancel`.
+4. Close the pull request and delete the branch.
+
+Two workflows need special handling. `daily-ci.yml` runs on a schedule, by
+hand, or on a pull request that changes its own file, so the throwaway
+branch must also make a trivial change to that file; the branch is never
+merged, so the upstream file on the fork's `main` stays unchanged.
+`e2e.yml` runs only on a schedule or by hand, and every job in it waits on a
+setup job that is skipped unless the repository variable `RUN_E2E` is
+`true`. Leave that variable unset and `e2e.yml` cannot queue jobs on
+Ubicloud runners, even if it is never disabled.
 
 Disabling is a repository setting, so it survives syncs. A workflow file that
-upstream adds later starts enabled: check the list of new workflow files in
-each sync pull request.
+upstream adds later starts enabled: run the check below after each sync.
+
+### Checking for new workflows after a sync
+
+Upstream adds workflow files from time to time. After each sync, list every
+workflow that names a runner label the fork does not have:
+
+```sh
+grep -nE 'runs-on:.*ubicloud|ubicloud-(standard|premium|arm)' \
+  .github/workflows/*.yml | grep -v 'hosted-'
+```
+
+Compare the files this prints with the output of
+`gh workflow list --all --repo OWNER/REPO`. Any file that is not listed as
+`disabled_manually` needs the steps above: register it, disable it and
+cancel any queued run. Then check for queued runs:
+
+```sh
+gh run list --repo OWNER/REPO --status queued
+```
 
 ## The sync workflow
 
@@ -172,8 +214,8 @@ without activity in it. If the weekly sync stops, re-enable
 2. If the description lists changes to `ci.yml`, `javascript-ci.yml`,
    `cli-ci.yml`, `respirate-ci.yml` or `setup-clover`, compare them with the
    matching hosted workflow and update it on the sync branch.
-3. Look for new workflow files under `.github/workflows/` and disable any
-   that the fork cannot run.
+3. Look for new workflow files under `.github/workflows/` and run the check
+   under [Checking for new workflows after a sync](#checking-for-new-workflows-after-a-sync).
 4. Look for new database migrations under `migrate/`, and plan when to run
    them against your deployments.
 5. Merge with a merge commit.
