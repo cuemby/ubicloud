@@ -227,9 +227,12 @@ the admin site. An error from one charge is logged as "Could not charge
 monthly invoice", with the invoice's UBID, and the job goes on with the
 next invoice.
 
-The first time it runs, the job invoices the last month that has
-closed, so enable it in the month whose usage it should start with
-invoicing.
+The first time it runs, the job invoices the last month that closed at
+least six hours earlier, which is the month before the one it is
+enabled in. To start invoicing with one month's usage, enable the job
+in the following month, after 06:00 UTC on its first day. For example,
+enabling it on 10 December invoices November first, and enabling it on
+10 November would invoice October.
 
 Without the job, invoices can be issued by hand with `InvoiceGenerator`
 and charged from the admin site, as before.
