@@ -110,6 +110,13 @@ RSpec.describe Location do
       expect(locations.find { it.name == "hetzner-fsn1" }.project_id).to be_nil
     end
 
+    it "includes the metal locations named by POSTGRES_LOCATION_NAMES" do
+      allow(Config).to receive(:postgres_location_names).and_return(["hetzner-hel1"])
+      names = described_class.postgres_locations.map(&:name)
+      expect(names).to include("hetzner-hel1", "us-east-1", "us-west-2")
+      expect(names).not_to include("hetzner-fsn1", "leaseweb-wdc02")
+    end
+
     it "includes AWS public locations regardless of array (bypass preserved)" do
       expect(described_class[name: "us-east-1"].visible).to be(false)
       names_nil = described_class.postgres_locations.map(&:name)

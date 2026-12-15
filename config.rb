@@ -240,6 +240,10 @@ module Config
 
   # Postgres
   optional :postgres_service_project_id, uuid
+  # Names of the bare metal locations, shared by all projects, that offer
+  # PostgreSQL. AWS locations and the GCP locations a project is allowed to
+  # see are added to these.
+  override :postgres_location_names, "hetzner-fsn1,leaseweb-wdc02", array(string)
   override :postgres_boot_disk_size_gib, 16, int
   override :postgres_service_hostname, "postgres.ubicloud.com", string
   override :postgres_service_hostname_v3, "pg.ubicloud.app", string
@@ -357,6 +361,8 @@ module Config
 
   # Kubernetes
   optional :kubernetes_service_project_id, uuid
+  # Names of the locations that offer Kubernetes clusters.
+  override :kubernetes_location_names, "hetzner-fsn1,leaseweb-wdc02", array(string)
   optional :kubernetes_service_hostname, string
   override :kubernetes_service_hostname_v2, Config.kubernetes_service_hostname, string
   override :kubernetes_hostname_version_default, 2, int
