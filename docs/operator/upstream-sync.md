@@ -6,14 +6,18 @@ fixes, lands on the `main` branch of
 its own control plane therefore has to merge upstream `main` regularly, and
 needs CI that runs the upstream test suite on each merge before it lands.
 
-This page describes the two workflows that do that on GitHub:
+This page describes the workflows that do that on GitHub:
 
 - `.github/workflows/hosted-ci.yml` runs the upstream checks and specs on
   GitHub-hosted runners.
+- `.github/workflows/hosted-javascript-ci.yml`,
+  `.github/workflows/hosted-cli-ci.yml` and
+  `.github/workflows/hosted-respirate-ci.yml` run the JavaScript, `cli/ubi`
+  and respirate checks on GitHub-hosted runners.
 - `.github/workflows/upstream-sync.yml` merges upstream `main` into a branch
   every week and opens a pull request for it.
 
-Both skip themselves in `ubicloud/ubicloud`, so they are inert upstream.
+All of them skip themselves in `ubicloud/ubicloud`, so they are inert upstream.
 
 ## Branch model
 
@@ -52,10 +56,23 @@ To use another runner, set the `CI_RUNNER` repository variable to its label.
 GitHub-hosted runners for public repositories have 4 CPUs, half of what
 `ci.yml` uses, so the spec jobs take longer than upstream's.
 
-`hosted-ci.yml` copies steps from `ci.yml` and uses the shared
-`.github/actions/setup-clover` action. When a sync changes either of those,
-the sync pull request lists the changed files so you can bring
-`hosted-ci.yml` up to date in the same pull request.
+The other hosted workflows mirror upstream workflows one to one, with the
+same triggers and path filters (plus their own file):
+
+| Hosted workflow | Mirrors | Runners |
+| --- | --- | --- |
+| `hosted-javascript-ci.yml` | `javascript-ci.yml` | `ubuntu-24.04` (`CI_RUNNER`) |
+| `hosted-cli-ci.yml` | `cli-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+| `hosted-respirate-ci.yml` | `respirate-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+
+The `ubuntu-24.04-arm` runners are free only for public repositories; if the
+fork is private, remove that matrix entry. The upstream workflows stay
+disabled, as described below.
+
+The hosted workflows copy steps from their upstream counterparts and use the
+shared `.github/actions/setup-clover` action. When a sync changes either of
+those, the sync pull request lists the changed files so you can bring the
+hosted workflow up to date in the same pull request.
 
 ### Turning off the upstream workflows
 
@@ -150,9 +167,11 @@ without activity in it. If the weekly sync stops, re-enable
 
 ## Reviewing a sync pull request
 
-1. Check that `hosted-ci.yml` passed on the pull request's head commit.
-2. If the description lists changes to `ci.yml` or `setup-clover`, compare
-   them with `hosted-ci.yml` and update it on the sync branch.
+1. Check that `hosted-ci.yml` and any other hosted workflow that ran passed
+   on the pull request's head commit.
+2. If the description lists changes to `ci.yml`, `javascript-ci.yml`,
+   `cli-ci.yml`, `respirate-ci.yml` or `setup-clover`, compare them with the
+   matching hosted workflow and update it on the sync branch.
 3. Look for new workflow files under `.github/workflows/` and disable any
    that the fork cannot run.
 4. Look for new database migrations under `migrate/`, and plan when to run
