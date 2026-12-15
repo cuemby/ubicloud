@@ -294,7 +294,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         ["Repository level self-hosted runners are disabled on #{installation_ubid}", ["GithubSelfHostRunnersDisabled", installation_ubid], github_runner.installation_id],
         [
           "\"Repository level self-hosted runners are disabled on this repository.\"",
-          "To use Ubicloud runners, you need to enable self-hosted runners for this repository in your GitHub organization settings.",
+          "To use #{Config.product_name} runners, you need to enable self-hosted runners for this repository in your GitHub organization settings.",
         ],
       ]
     when /GitHub Actions is disabled on this repository/
@@ -302,7 +302,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         ["GitHub Actions is disabled on #{installation_ubid}", ["GithubActionsDisabled", installation_ubid], github_runner.installation_id],
         [
           "\"GitHub Actions is disabled on this repository.\"",
-          "To use Ubicloud runners, you need to enable GitHub Actions for this repository in your GitHub organization settings.",
+          "To use #{Config.product_name} runners, you need to enable GitHub Actions for this repository in your GitHub organization settings.",
         ],
       ]
     when /your IP address is not permitted to access this resource/
@@ -310,7 +310,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         ["The organization has an IP allow list enabled on #{installation_ubid}", ["GithubIPAllowlistEnabled", installation_ubid], github_runner.installation_id],
         [
           "\"Although you appear to have the correct authorization credentials, your organization has an IP allow list enabled, and our control plane's IP address is not permitted to access this resource.\"",
-          "To use Ubicloud runners, you need to disable the IP allow list in your GitHub organization settings.",
+          "To use #{Config.product_name} runners, you need to disable the IP allow list in your GitHub organization settings.",
         ],
       ]
     when /Resource not accessible by integration/
@@ -319,7 +319,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         ["Repository #{repository_ubid} not accessible by integration on #{installation_ubid}", ["GithubResourceNotAccessible", installation_ubid, repository_ubid], github_runner.repository_id],
         [
           "\"Resource not accessible by integration.\"",
-          "This usually means this repository isn't included in the Ubicloud GitHub App's repository access. To use Ubicloud runners, you need to add this repository to the Ubicloud GitHub App's allowed repository list in your GitHub settings.",
+          "This usually means this repository isn't included in the #{Config.product_name} GitHub App's repository access. To use #{Config.product_name} runners, you need to add this repository to the #{Config.product_name} GitHub App's allowed repository list in your GitHub settings.",
         ],
       ]
     end
@@ -333,10 +333,10 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         repository_name = github_runner.repository_name
         Util.send_email(
           receivers,
-          "Action Required: Couldn't provision Ubicloud runners for the \"#{repository_name}\" repository",
+          "Action Required: Couldn't provision #{Config.product_name} runners for the \"#{repository_name}\" repository",
           greeting: "Hello,",
           body: [
-            "Our monitoring system detected that we can't provision Ubicloud runners for your \"#{repository_name}\" repository due to the following error:",
+            "Our monitoring system detected that we can't provision #{Config.product_name} runners for your \"#{repository_name}\" repository due to the following error:",
             *email_body,
             "Please don't hesitate to reach out at support@ubicloud.com if you have any questions or need any help.",
           ],
@@ -668,7 +668,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
   def setup_info
     vmh = vm.vm_host
     {
-      group: "Ubicloud Managed Runner",
+      group: "#{Config.product_name} Managed Runner",
       detail: {
         "Name" => github_runner.ubid,
         "Label" => github_runner.label,

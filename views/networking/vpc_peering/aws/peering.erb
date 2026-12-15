@@ -34,7 +34,7 @@ requester_vpc_id = ps.private_subnet_aws_resource.vpc_id %>
       <p><%= vp.state_message || "Sending the peering request..." %></p>
     <% when "waiting_for_peer" %>
       <p>
-        Ubicloud sent a peering request <strong><%= pcx %></strong> from VPC <strong><%= requester_vpc_id %></strong>
+        <%= Config.product_name %> sent a peering request <strong><%= pcx %></strong> from VPC <strong><%= requester_vpc_id %></strong>
         (account <strong><%= aws.requester_account_id %></strong>, <%= ps.location.name %>) to your VPC
         <strong><%= vp.peer_vpc_id %></strong> in account <strong><%= vp.peer_account_id %></strong>
         (<%= aws.peer_region %>).
@@ -53,26 +53,26 @@ requester_vpc_id = ps.private_subnet_aws_resource.vpc_id %>
         <strong>Actions &gt; Accept request</strong>.
         <% if ps.location.byoc %>
           The request comes from the AWS account of this location (<%= aws.requester_account_id %>). Accept only the
-          connection with this exact ID, as shown in your own Ubicloud console.
+          connection with this exact ID, as shown in your own <%= Config.product_name %> console.
         <% else %>
-          Ubicloud's AWS account sends peering requests for all Ubicloud customers, so accept only the connection with
-          this exact ID, as shown in your own Ubicloud console.
+          <%= Config.product_name %>'s AWS account sends peering requests for all <%= Config.product_name %> customers, so accept only the connection with
+          this exact ID, as shown in your own <%= Config.product_name %> console.
         <% end %>
-        Do not send a peering request to the Ubicloud VPC from your side; Ubicloud does not accept such requests and may
+        Do not send a peering request to the <%= Config.product_name %> VPC from your side; <%= Config.product_name %> does not accept such requests and may
         reject them.
       </p>
 
       <%== part("networking/vpc_peering/aws/setup_steps", vp:, pcx:, local_cidr:) %>
 
       <p class="text-gray-500">
-        Ubicloud routes only the private (RFC 1918) CIDR blocks of your VPC. Clients that reach your VPC over VPN,
+        <%= Config.product_name %> routes only the private (RFC 1918) CIDR blocks of your VPC. Clients that reach your VPC over VPN,
         Direct Connect, Transit Gateway or another peering cannot use this peering, because AWS does not route
-        transitively. Ubicloud checks for your acceptance every 30 seconds (every 5 minutes after the first hour) and
+        transitively. <%= Config.product_name %> checks for your acceptance every 30 seconds (every 5 minutes after the first hour) and
         then configures its side automatically.
       </p>
     <% when "configuring" %>
       <p>
-        Ubicloud is updating the routes for your VPC's CIDR blocks on peering connection <strong><%= pcx %></strong>...
+        <%= Config.product_name %> is updating the routes for your VPC's CIDR blocks on peering connection <strong><%= pcx %></strong>...
       </p>
     <% when "active" %>
       <dl class="grid grid-cols-1 gap-2 sm:grid-cols-3">

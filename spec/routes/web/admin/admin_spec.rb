@@ -3896,6 +3896,13 @@ RSpec.describe CloverAdmin do
     expect(page.title).to eq "Ubicloud Admin - Vm #{vm.ubid}"
   end
 
+  it "uses the product name in the title and navigation bar" do
+    allow(Config).to receive(:product_name).and_return("Example Cloud")
+    visit "/"
+    expect(page.title).to eq "Example Cloud Admin"
+    expect(page.find(".navbar-brand").text).to eq "Example Cloud Admin"
+  end
+
   it "shows footer with the commit hash" do
     now = Time.now.utc
     expect(Time).to receive(:now).and_return(now).at_least(:once)

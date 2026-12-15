@@ -12,7 +12,7 @@ command = "gcloud compute networks peerings create #{vp.vpc_peering_gcp_resource
 
 <p>
   You need compute.networks.addPeering on network <%= peer_network %> (the Compute Network Admin role has it), and no
-  access to Ubicloud's project. Keep the default independent update strategy. GCP pairs the two sides by network, not by
+  access to <%= Config.product_name %>'s project. Keep the default independent update strategy. GCP pairs the two sides by network, not by
   name.
 </p>
 

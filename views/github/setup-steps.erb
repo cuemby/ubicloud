@@ -2,10 +2,10 @@
 
 <% steps = ["Create account", "Connect repositories", "Add payment method", "Update workflows"]
 headings = [
-  "Create your Ubicloud account",
+  "Create your #{Config.product_name} account",
   "Connect your GitHub repositories",
   "Add a payment method",
-  "Point your workflows at Ubicloud"
+  "Point your workflows at #{Config.product_name}"
 ] %>
 
 <div class="flex flex-col gap-5">
@@ -25,7 +25,7 @@ headings = [
     <% case step %>
     <% when 1 %>
       <p class="text-sm leading-6 text-gray-600">
-        Sign in with GitHub to create your Ubicloud account. You can use that account to create any Ubicloud resource,
+        Sign in with GitHub to create your <%= Config.product_name %> account. You can use that account to create any <%= Config.product_name %> resource,
         not just GitHub Actions runners.
       </p>
 
@@ -36,7 +36,7 @@ headings = [
       <%== part("components/onboarding_note", text: "You get 1,250 free runner minutes to test with.") %>
     <% when 2 %>
       <p class="text-sm leading-6 text-gray-600">
-        Install the Ubicloud app on the user or organization that owns your repositories. You choose exactly which ones
+        Install the <%= Config.product_name %> app on the user or organization that owns your repositories. You choose exactly which ones
         it can see, and you can change that list on GitHub at any time.
       </p>
 
@@ -45,7 +45,7 @@ headings = [
           "components/button",
           icon: "github",
           link: "#{@project.path}/github/create",
-          text: "Install the Ubicloud GitHub app",
+          text: "Install the #{Config.product_name} GitHub app",
           extra_class: "w-full sm:w-auto min-h-11 sm:min-h-0 gap-1.5 px-4"
         ) %>
       </div>
@@ -53,7 +53,7 @@ headings = [
       <%== part("components/onboarding_note", text: "You'll finish on GitHub and land back here automatically.") %>
     <% when 3 %>
       <p class="text-sm leading-6 text-gray-600">
-        Ubicloud runners are pay-as-you-go, so we need a card on file before your first job can run.
+        <%= Config.product_name %> runners are pay-as-you-go, so we need a card on file before your first job can run.
       </p>
 
       <% if can_add_payment_method %>
@@ -82,7 +82,7 @@ headings = [
     <% else %>
       <p class="text-sm leading-6 text-gray-600">
         Change <code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-700">runs-on</code> to a
-        Ubicloud runner in each workflow file:
+        <%= Config.product_name %> runner in each workflow file:
       </p>
 
       <div class="overflow-hidden rounded-md ring-1 ring-gray-200">
@@ -136,7 +136,7 @@ headings = [
         ) %>
       </div>
 
-      <%== part("components/onboarding_note", text: "Push the change and your next workflow run starts on Ubicloud.") %>
+      <%== part("components/onboarding_note", text: "Push the change and your next workflow run starts on #{Config.product_name}.") %>
     <% end %>
   </div>
 </div>

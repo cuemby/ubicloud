@@ -18,7 +18,7 @@ social_login_providers = omniauth_providers.map { |provider,| provider.to_s }
               <div class="mt-6 grid grid-cols-6 gap-6">
                 <div class="col-span-6 sm:col-span-4">
                   <div class="text-lg font-medium leading-6 text-gray-900">Login with <%= name %></div>
-                  <p class="mt-1 text-sm text-gray-500">Connect your <%= name %> to log in to your Ubicloud account</p>
+                  <p class="mt-1 text-sm text-gray-500">Connect your <%= name %> to log in to your <%= Config.product_name %> account</p>
                 </div>
 
                 <div class="col-span-6 sm:col-span-2 text-right space-y-1">
@@ -46,7 +46,7 @@ social_login_providers = omniauth_providers.map { |provider,| provider.to_s }
                   <div class="text-lg font-medium leading-6 text-gray-900">Login with <%= display_name %></div>
 
                   <p class="mt-1 text-sm text-gray-500">
-                    You currently allow your <%= display_name %> account to log in to your Ubicloud account using OIDC
+                    You currently allow your <%= display_name %> account to log in to your <%= Config.product_name %> account using OIDC
                   </p>
                 </div>
 
@@ -67,7 +67,7 @@ social_login_providers = omniauth_providers.map { |provider,| provider.to_s }
                   <div class="text-lg font-medium leading-6 text-gray-900">Login using an OIDC provider</div>
 
                   <p class="mt-1 text-sm text-gray-500 mb-2">
-                    Allow logging into your Ubicloud account using an OIDC provider
+                    Allow logging into your <%= Config.product_name %> account using an OIDC provider
                   </p>
 
                   <%== part("components/form/text", name: "provider", label: "OIDC Provider ID", attributes: {placeholder: "0p..."}) %>
@@ -89,7 +89,7 @@ social_login_providers = omniauth_providers.map { |provider,| provider.to_s }
                   <% if rodauth.has_password? %>
                     Change or delete your password. If you delete your password, you can only log in with other methods.
                   <% else %>
-                    Create a password to log in to your Ubicloud account
+                    Create a password to log in to your <%= Config.product_name %> account
                   <% end %>
                 </p>
               </div>

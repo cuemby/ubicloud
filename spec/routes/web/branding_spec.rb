@@ -1,0 +1,44 @@
+# frozen_string_literal: true
+
+require_relative "spec_helper"
+
+RSpec.describe Clover, "branding" do
+  let(:user) { create_account }
+  let(:project) { user.create_project_with_default_policy("project-1") }
+
+  def last_mail_html
+    Mail::TestMailer.deliveries.last.html_part.body.decoded
+  end
+
+  describe "product name" do
+    before do
+      allow(Config).to receive(:product_name).and_return("Example Cloud")
+    end
+
+    it "is used in page titles, logo alternative text and the footer" do
+      allow(Config).to receive(:managed_service).and_return(true)
+      visit "/login"
+      expect(page.title).to eq("Example Cloud - Login")
+      expect(page).to have_css("img[alt='Example Cloud']")
+      expect(page).to have_content("By using Example Cloud console")
+
+      login(user.email)
+      visit "#{project.path}/dashboard"
+      expect(page.title).to eq("Example Cloud - project-1 Dashboard")
+      expect(page).to have_css("img[alt='Example Cloud']")
+      expect(page.html).not_to include("Ubicloud")
+    end
+
+    it "is used in email subjects, sign-off and copyright" do
+      visit "/reset-password-request"
+      fill_in "Email Address", with: user.email
+      click_button "Request Password Reset"
+
+      mail = Mail::TestMailer.deliveries.last
+      expect(mail.subject).to eq("Reset Example Cloud Account Password")
+      expect(last_mail_html).to include("Example Cloud. All rights reserved.")
+      expect(last_mail_html).to include("alt=\"Example Cloud\"")
+      expect(last_mail_html).not_to include("Ubicloud")
+    end
+  end
+end

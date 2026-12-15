@@ -264,7 +264,7 @@
             <tr>
               <td class="header">
                 <a href="<%= Config.base_url %>/logo-primary.png" style="display: inline-block;">
-                  <img src="<%= Config.base_url %>/logo-primary.png" class="logo" alt="Ubicloud">
+                  <img src="<%= Config.base_url %>/logo-primary.png" class="logo" alt="<%= Config.product_name %>">
                 </a>
               </td>
             </tr>
@@ -387,7 +387,7 @@
                   <tr>
                     <td align="left">
                       <p>
-                        © <%= Time.now.year %> Ubicloud. All rights reserved.
+                        © <%= Time.now.year %> <%= Config.product_name %>. All rights reserved.
                       </p>
                     </td>
 

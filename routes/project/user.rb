@@ -44,13 +44,13 @@ class Clover
               msg = "To accept or decline the invitation, click the button below."
               link = "project"
             else
-              msg = "To join the project, you need to create an account on Ubicloud. Once you create an account, you can accept the invitation on the Projects page."
+              msg = "To join the project, you need to create an account on #{Config.product_name}. Once you create an account, you can accept the invitation on the Projects page."
               link = "create-account"
             end
 
-            Util.send_email(email, "Invitation to Join '#{@project.name}' Project on Ubicloud",
+            Util.send_email(email, "Invitation to Join '#{@project.name}' Project on #{Config.product_name}",
               greeting: "Hello,",
-              body: ["You're invited by '#{current_account.name}' to join the '#{@project.name}' project on Ubicloud.",
+              body: ["You're invited by '#{current_account.name}' to join the '#{@project.name}' project on #{Config.product_name}.",
                 msg,
                 "For any questions or assistance, reach out to our team at support@ubicloud.com."],
               button_title: "Join Project",

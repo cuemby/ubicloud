@@ -213,7 +213,7 @@ class Clover < Roda
 
   def before_rodauth_create_account(account, name)
     unless Config.clover_allow_account_creation
-      flash["error"] = "Account creation is not enabled for this Ubicloud installation"
+      flash["error"] = "Account creation is not enabled for this #{Config.product_name} installation"
       request.redirect "/login"
     end
 

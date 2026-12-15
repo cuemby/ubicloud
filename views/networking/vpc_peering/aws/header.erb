@@ -7,21 +7,21 @@
 
   <p class="text-gray-500 mt-2">
     Connect this subnet's VPC to a VPC in your own AWS account so your applications reach it over private addresses.
-    Ubicloud sends the peering request; you accept it in AWS.
+    <%= Config.product_name %> sends the peering request; you accept it in AWS.
   </p>
 </div>
 
 <%== part(
   "components/kv_data_card",
   data: [
-    ["Ubicloud VPC", ps.private_subnet_aws_resource.vpc_id, {copyable: true}],
+    ["#{Config.product_name} VPC", ps.private_subnet_aws_resource.vpc_id, {copyable: true}],
     ["CIDR", ps.net4.to_s, {copyable: true}],
     ["Region", ps.location.name]
   ]
 ) %>
 
 <p class="text-sm text-gray-500">
-  Your VPC's CIDR blocks must not overlap <%= ps.net4.to_s %>. Ubicloud routes only private (RFC 1918) CIDR blocks of
-  your VPC. Each Ubicloud private subnet, and each PostgreSQL database or read replica, is its own VPC and needs its own
+  Your VPC's CIDR blocks must not overlap <%= ps.net4.to_s %>. <%= Config.product_name %> routes only private (RFC 1918) CIDR blocks of
+  your VPC. Each <%= Config.product_name %> private subnet, and each PostgreSQL database or read replica, is its own VPC and needs its own
   peering. IPv4 only.
 </p>

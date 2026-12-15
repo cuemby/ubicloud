@@ -489,8 +489,8 @@ class Clover < Roda
       verify_account_resend_explanatory_text "You need to wait at least 5 minutes before sending another verification email. If you did not receive the email, please check your spam folder."
 
       send_verify_account_email do
-        Util.send_email(email_to, "Welcome to Ubicloud: Please Verify Your Account",
-          greeting: "Welcome to Ubicloud,",
+        Util.send_email(email_to, "Welcome to #{Config.product_name}: Please Verify Your Account",
+          greeting: "Welcome to #{Config.product_name},",
           body: ["To complete your registration and activate your account, click the button below.",
             "If you did not initiate this registration process, you may disregard this message.",
             "We're excited to serve you. Should you require any assistance, our customer support team stands ready to help at support@ubicloud.com."],
@@ -729,7 +729,7 @@ class Clover < Roda
 
     send_reset_password_email do
       user = Account[account_id]
-      Util.send_email(user.email, "Reset Ubicloud Account Password",
+      Util.send_email(user.email, "Reset #{Config.product_name} Account Password",
         greeting: "Hello #{user.name},",
         body: ["We received a request to reset your account password. To reset your password, click the button below.",
           "If you did not initiate this request, no action is needed. Your account remains secure.",
@@ -761,7 +761,7 @@ class Clover < Roda
 
     send_password_changed_email do
       user = Account[account_id]
-      Util.send_email(email_to, "Ubicloud Account Password Changed",
+      Util.send_email(email_to, "#{Config.product_name} Account Password Changed",
         greeting: "Hello #{user.name},",
         body: ["Someone has changed the password for the account associated to this email address.",
           "If you did not initiate this request or for any questions, reach out to our team at support@ubicloud.com."])
@@ -783,7 +783,7 @@ class Clover < Roda
     verify_login_change_view { view "auth/verify_login_change", "Verify Email Change" }
     send_verify_login_change_email do |new_login|
       user = Account[account_id]
-      Util.send_email(new_login, "Please Verify New Email Address for Ubicloud",
+      Util.send_email(new_login, "Please Verify New Email Address for #{Config.product_name}",
         greeting: "Hello #{user.name},",
         body: ["We received a request to change your account email to '#{new_login}'. To verify new email, click the button below.",
           "If you did not initiate this request, no action is needed. Current email address can be used to login your account.",
@@ -802,11 +802,11 @@ class Clover < Roda
     close_account_view { view "account/close_account", "My Account" }
     send_close_account_email do
       user = Account[account_id]
-      Util.send_email(user.email, "Ubicloud Account Closed",
+      Util.send_email(user.email, "#{Config.product_name} Account Closed",
         greeting: "Hello #{user.name},",
         body: ["This email is a confirmation that you have closed your account.",
           "If you did not initiate this request, reach out to our team at support@ubicloud.com.",
-          "Otherwise, thank you for using Ubicloud, and we hope you see you again in the future."])
+          "Otherwise, thank you for using #{Config.product_name}, and we hope you see you again in the future."])
     end
 
     before_close_account do
@@ -894,16 +894,16 @@ class Clover < Roda
     # OTP Unlock Email
     send_otp_locked_out_email do
       user = Account[account_id]
-      Util.send_email(user.email, "Ubicloud Account One-Time Password Authentication Locked Out",
+      Util.send_email(user.email, "#{Config.product_name} Account One-Time Password Authentication Locked Out",
         greeting: "Hello #{user.name},",
-        body: ["Due to repeated authentication failures, for the safety of your Ubicloud account, One-Time Password Authentication has been locked out. You can unlock it with three successful consecutive One-Time Password Authentications.",
+        body: ["Due to repeated authentication failures, for the safety of your #{Config.product_name} account, One-Time Password Authentication has been locked out. You can unlock it with three successful consecutive One-Time Password Authentications.",
           "For any questions or assistance, reach out to our team at support@ubicloud.com."])
     end
     send_otp_unlocked_email do
       user = Account[account_id]
-      Util.send_email(user.email, "Ubicloud Account One-Time Password Authentication Unlocked",
+      Util.send_email(user.email, "#{Config.product_name} Account One-Time Password Authentication Unlocked",
         greeting: "Hello #{user.name},",
-        body: ["Since your Ubicloud account had three successful consecutive One-Time Password Authentications,  One-Time Password Authentication is now unlocked for your account.",
+        body: ["Since your #{Config.product_name} account had three successful consecutive One-Time Password Authentications,  One-Time Password Authentication is now unlocked for your account.",
           "For any questions or assistance, reach out to our team at support@ubicloud.com."])
     end
 

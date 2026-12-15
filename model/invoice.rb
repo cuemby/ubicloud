@@ -263,10 +263,10 @@ class Invoice < Sequel::Model
     github_usage = data.items.select { it.description.include?("GitHub Runner") }.sum(&:cost)
     saved_amount = 9 * github_usage
     if saved_amount > 1
-      messages << "You saved $#{saved_amount.to_i} this month using managed Ubicloud runners instead of GitHub hosted runners!"
+      messages << "You saved $#{saved_amount.to_i} this month using managed #{Config.product_name} runners instead of GitHub hosted runners!"
     end
 
-    Util.send_email(data.billing_email, "Ubicloud #{data.name} Invoice ##{data.invoice_number}",
+    Util.send_email(data.billing_email, "#{Config.product_name} #{data.name} Invoice ##{data.invoice_number}",
       greeting: "Dear #{data.billing_name},",
       body: ["Please find your current invoice ##{data.invoice_number} below.",
         *messages,
@@ -296,7 +296,7 @@ class Invoice < Sequel::Model
     pdf = Prawn::Document.new(
       page_size: "A4",
       page_layout: :portrait,
-      info: {Title: filename, Creator: "Ubicloud", CreationDate: created_at},
+      info: {Title: filename, Creator: Config.product_name, CreationDate: created_at},
     )
     # We use external fonts to support all UTF-8 characters
     pdf.font_families.update(

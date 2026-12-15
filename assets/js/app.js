@@ -306,7 +306,7 @@ function redrawChildOptions(name) {
 }
 
 function setupPlayground() {
-  if ($(document).attr('title') !== 'Ubicloud - Playground') {
+  if (!document.title.endsWith(' - Playground')) {
     return;
   }
 

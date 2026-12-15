@@ -33,7 +33,7 @@ class Clover
       authorize("Project:github", project)
 
       if setup_action == "request"
-        flash["notice"] = "The GitHub App installation request is awaiting approval from the GitHub organization's administrator. As GitHub will redirect your admin back to the Ubicloud console, the admin needs to have an Ubicloud account with the necessary permissions to finalize the installation. Please invite the admin to your project if they don't have an account yet."
+        flash["notice"] = "The GitHub App installation request is awaiting approval from the GitHub organization's administrator. As GitHub will redirect your admin back to the #{Config.product_name} console, the admin needs to have an #{Config.product_name} account with the necessary permissions to finalize the installation. Please invite the admin to your project if they don't have an account yet."
         Clog.emit("GitHub installation initiated by non-admin user", {installation_failed: {id: installation_id, account_ubid: current_account.ubid}})
         r.redirect user_path
       end

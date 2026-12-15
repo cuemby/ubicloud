@@ -29,21 +29,21 @@ peer_network = vp.peer_vpc_id.split("/").last %>
   <div class="px-4 py-5 sm:px-6 space-y-4 text-sm text-gray-700">
     <% case state %>
     <% when "creating" %>
-      <p><%= vp.state_message || "Adding Ubicloud's side of the peering..." %></p>
+      <p><%= vp.state_message || "Adding #{Config.product_name}'s side of the peering..." %></p>
     <% when "waiting_for_peer" %>
       <% if vp.state_message %>
         <div class="rounded-md bg-yellow-50 p-4 text-yellow-800"><%= vp.state_message %></div>
       <% end %>
 
       <p>
-        Ubicloud's side of the peering, <strong><%= vp.vpc_peering_gcp_resource.peering_name %></strong>, is ready.
+        <%= Config.product_name %>'s side of the peering, <strong><%= vp.vpc_peering_gcp_resource.peering_name %></strong>, is ready.
         Traffic flows as soon as you create the matching side in project <strong><%= peer_project %></strong>.
       </p>
 
       <%== part("networking/vpc_peering/gcp/setup_steps", vp:, ps:) %>
 
       <p class="text-gray-500">
-        Ubicloud checks for your side every minute for the first hour, then every 5 minutes.
+        <%= Config.product_name %> checks for your side every minute for the first hour, then every 5 minutes.
       </p>
     <% when "active" %>
       <dl class="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -61,7 +61,7 @@ peer_network = vp.peer_vpc_id.split("/").last %>
     <% when "failed" %>
       <div class="rounded-md bg-red-50 p-4 text-red-800"><%= vp.state_message %></div>
     <% else %>
-      <p>Removing Ubicloud's side of the peering...</p>
+      <p>Removing <%= Config.product_name %>'s side of the peering...</p>
     <% end %>
   </div>
 </div>

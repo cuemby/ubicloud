@@ -1,7 +1,7 @@
 <%# locals: (vp:, pcx:, local_cidr:) %>
 
 <p>
-  <strong>2. Route traffic to Ubicloud.</strong> In every route table used by subnets that must reach Ubicloud, add a
+  <strong>2. Route traffic to <%= Config.product_name %>.</strong> In every route table used by subnets that must reach <%= Config.product_name %>, add a
   route with destination <strong><%= local_cidr %></strong> and target <strong>peering connection <%= pcx %></strong>.
   Subnets without an explicit association use the VPC's main route table. The AWS console offers
   <em>Modify my route tables now</em> right after you accept.
@@ -16,7 +16,7 @@
 
 <p>
   <strong>4. Turn on DNS for your VPC.</strong> Enable <strong>DNS resolution</strong> and
-  <strong>DNS hostnames</strong> on <%= vp.peer_vpc_id %>. Ubicloud turns on DNS resolution for the peering on its side,
+  <strong>DNS hostnames</strong> on <%= vp.peer_vpc_id %>. <%= Config.product_name %> turns on DNS resolution for the peering on its side,
   so a PostgreSQL database's hostname resolves to its private address inside your VPC; keep your connection string as it
   is. From an instance in your VPC, <code>dig +short &lt;hostname&gt;</code> should print an address inside
   <%= local_cidr %>. This works with the Amazon-provided DNS server, or a resolver that forwards to it. Virtual machines

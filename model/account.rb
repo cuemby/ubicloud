@@ -87,7 +87,7 @@ class Account < Sequel::Model(:accounts)
         "We stopped your resources and suspended your account because of these unpaid invoices."]
     end
 
-    Util.send_email(email, "Your Ubicloud account has been suspended",
+    Util.send_email(email, "Your #{Config.product_name} account has been suspended",
       greeting: "Hi #{name},",
       body: ["We're reaching out to you regarding your account.",
         *reason,
