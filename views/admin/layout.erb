@@ -12,6 +12,9 @@
     <title><%= Config.product_name %> Admin<%= " - " if @page_title %><%= @page_title %></title>
 
     <link rel="stylesheet" href="/admin/app.css?m=<%= File.mtime("public/admin/app.css").to_i %>">
+    <% if (primary_style_html = Branding.admin_style) %>
+      <style><%== primary_style_html %></style>
+    <% end %>
   </head>
 
   <body>

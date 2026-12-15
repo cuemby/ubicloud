@@ -3903,6 +3903,15 @@ RSpec.describe CloverAdmin do
     expect(page.find(".navbar-brand").text).to eq "Example Cloud Admin"
   end
 
+  it "replaces the accent and link colours when PRIMARY_COLOR is set" do
+    visit "/"
+    expect(page.html).not_to include("<style>")
+
+    allow(Config).to receive(:primary_color).and_return("#2563eb")
+    visit "/"
+    expect(page.find("head style", visible: :all).native.text).to eq(Branding.admin_style)
+  end
+
   it "shows footer with the commit hash" do
     now = Time.now.utc
     expect(Time).to receive(:now).and_return(now).at_least(:once)

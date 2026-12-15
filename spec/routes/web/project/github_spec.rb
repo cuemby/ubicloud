@@ -688,7 +688,7 @@ RSpec.describe Clover, "github" do
     let(:repositories_path) { "#{project.path}/github/#{installation.ubid}/repository" }
 
     def active_tab
-      page.all("nav[aria-label=Tabs] a.text-orange-600").map(&:text)
+      page.all("nav[aria-label=Tabs] a.text-primary-600").map(&:text)
     end
 
     it "shows empty state if the installation has no repositories" do

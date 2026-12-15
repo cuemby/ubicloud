@@ -1,4 +1,9 @@
 /** @type {import('tailwindcss').Config} */
+
+// The primary colour comes from CSS variables, which default to Tailwind's
+// orange in assets/css/tailwind.css and can be replaced at run time.
+const primaryShades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+
 module.exports = {
   content: [
     "./views/**/*.erb",
@@ -7,6 +12,9 @@ module.exports = {
   ],
   theme: {
     extend: {
+      colors: {
+        primary: Object.fromEntries(primaryShades.map(shade => [shade, `rgb(var(--color-primary-${shade}) / <alpha-value>)`])),
+      },
       keyframes: {
         flash: {
           '0%, 100%': { backgroundColor: 'transparent' },

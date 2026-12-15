@@ -108,6 +108,9 @@ module Config
   override :logo_path, "/logo-primary.png", string
   override :logo_white_path, "/logo-white.png", string
   override :favicon_path, "/favicon.ico", string
+  # Shade 600 of the primary colour, as #rrggbb. Unset keeps the default orange.
+  optional :primary_color, match?(/\A#\h{6}\z/)
+
   override :database_timeout, 10, int
   override :database_timeout_web, Config.database_timeout, int
   override :database_timeout_respirate, Config.database_timeout, int

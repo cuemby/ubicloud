@@ -4,8 +4,8 @@
   <nav id="<%= id %>" class="flex flex-row flex-wrap gap-1 lg:flex-col lg:gap-0 lg:space-y-1">
     <% tabs.each do |label, url, page, icon| %>
       <% if @page == page
-           url_class = "border-orange-600 bg-orange-50 text-orange-600 hover:bg-orange-50 hover:text-orange-700 group flex items-center border-l-4 px-3 py-2 text-sm font-medium"
-           icon_class = "text-orange-600 group-hover:text-orange-600"
+           url_class = "border-primary-600 bg-primary-50 text-primary-600 hover:bg-primary-50 hover:text-primary-700 group flex items-center border-l-4 px-3 py-2 text-sm font-medium"
+           icon_class = "text-primary-600 group-hover:text-primary-600"
          else
            url_class = "border-transparent text-gray-900 hover:bg-gray-50 hover:text-gray-900 group flex items-center border-l-4 px-3 py-2 text-sm font-medium"
            icon_class = "text-gray-400 group-hover:text-gray-500"

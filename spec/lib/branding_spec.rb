@@ -11,4 +11,47 @@ RSpec.describe Branding do
       expect(described_class.favicon_type).to eq("image/png")
     end
   end
+
+  describe ".primary_palette" do
+    it "uses the colour as shade 600 and blends the other shades towards white and black" do
+      palette = described_class.primary_palette("#2563eb")
+      expect(palette.keys).to eq([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950])
+      expect(palette[600]).to eq([37, 99, 235])
+      expect(palette[50]).to eq([244, 247, 254])
+      expect(palette[950]).to eq([13, 35, 82])
+    end
+  end
+
+  context "without PRIMARY_COLOR" do
+    it "keeps the default styles and colours" do
+      expect(described_class.console_style).to be_nil
+      expect(described_class.admin_style).to be_nil
+      expect(described_class.email_colors).to eq(primary: "#ea580c", background: "#fef4ea")
+      expect(described_class.csp_style_sources(described_class.console_style)).to eq([])
+    end
+  end
+
+  context "with PRIMARY_COLOR" do
+    before do
+      allow(Config).to receive(:primary_color).and_return("#2563eb")
+    end
+
+    it "replaces the console's primary colour variables" do
+      expect(described_class.console_style).to start_with(":root{--color-primary-50:244 247 254;")
+      expect(described_class.console_style).to include("--color-primary-600:37 99 235;")
+    end
+
+    it "replaces the admin site's accent and link colours" do
+      expect(described_class.admin_style).to eq("body{--accent:#2563eb;--link:#1f54c8}@container style(--theme: dark){body{--link:#719af2}}")
+    end
+
+    it "derives the email colours" do
+      expect(described_class.email_colors).to eq(primary: "#2563eb", background: "#f4f7fe")
+    end
+
+    it "returns the CSP hash source of the inline style" do
+      css = described_class.console_style
+      expect(described_class.csp_style_sources(css)).to eq(["'sha256-#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(css))}'"])
+    end
+  end
 end

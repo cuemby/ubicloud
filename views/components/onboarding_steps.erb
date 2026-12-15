@@ -6,9 +6,9 @@
     <% last = number == steps.length %>
 
     <% circle_class = if number < current
-        "bg-orange-600 text-white"
+        "bg-primary-600 text-white"
       elsif number == current
-        "bg-white text-orange-600 border-2 border-orange-600 ring-4 ring-orange-100"
+        "bg-white text-primary-600 border-2 border-primary-600 ring-4 ring-primary-100"
       else
         "bg-white text-gray-400 border-2 border-gray-200"
       end
@@ -24,13 +24,13 @@
       lead_class = if i.zero?
         "bg-transparent"
       else
-        (number <= current) ? "bg-orange-600" : "bg-gray-200"
+        (number <= current) ? "bg-primary-600" : "bg-gray-200"
       end
 
       trail_class = if last
         "bg-transparent"
       else
-        (number < current) ? "bg-orange-600" : "bg-gray-200"
+        (number < current) ? "bg-primary-600" : "bg-gray-200"
       end %>
 
     <li class="flex flex-1 items-stretch gap-3 sm:flex-col sm:items-center sm:gap-2.5 <%= "min-h-11" unless last %>">

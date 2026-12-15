@@ -2,20 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Tailwind's orange, the default primary colour. Branding.console_style
+   replaces these when PRIMARY_COLOR is set. */
+@layer base {
+  :root {
+    --color-primary-50: 255 247 237;
+    --color-primary-100: 255 237 213;
+    --color-primary-200: 254 215 170;
+    --color-primary-300: 253 186 116;
+    --color-primary-400: 251 146 60;
+    --color-primary-500: 249 115 22;
+    --color-primary-600: 234 88 12;
+    --color-primary-700: 194 65 12;
+    --color-primary-800: 154 52 18;
+    --color-primary-900: 124 45 18;
+    --color-primary-950: 67 20 7;
+  }
+}
+
 /* Custom styles */
 @layer components {
     .radio-small-card {
         @apply flex items-center justify-center rounded-md sm:flex-1 cursor-pointer focus:outline-none;
-        @apply ring-1 ring-gray-300 bg-white text-gray-900 hover:bg-gray-50 peer-focus-visible:ring-2 peer-focus-visible:ring-orange-600;
-        @apply peer-focus-visible:ring-offset-2 peer-checked:bg-orange-600 peer-checked:text-white peer-checked:hover:bg-orange-700;
+        @apply ring-1 ring-gray-300 bg-white text-gray-900 hover:bg-gray-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600;
+        @apply peer-focus-visible:ring-offset-2 peer-checked:bg-primary-600 peer-checked:text-white peer-checked:hover:bg-primary-700;
         @apply peer-disabled:cursor-not-allowed peer-disabled:bg-gray-50 peer-disabled:text-gray-400;
         @apply peer-disabled:ring-gray-200 peer-disabled:hover:bg-gray-50;
     }
 
     .checkbox-chip {
         @apply flex cursor-pointer items-center justify-center rounded-md bg-white text-gray-700 ring-1 ring-inset ring-gray-300;
-        @apply hover:bg-gray-50 peer-focus-visible:ring-2 peer-focus-visible:ring-orange-600 peer-focus-visible:ring-offset-2;
-        @apply peer-checked:bg-orange-50 peer-checked:text-orange-700 peer-checked:ring-orange-600 peer-checked:hover:bg-orange-100;
+        @apply hover:bg-gray-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 peer-focus-visible:ring-offset-2;
+        @apply peer-checked:bg-primary-50 peer-checked:text-primary-700 peer-checked:ring-primary-600 peer-checked:hover:bg-primary-100;
     }
 }
 

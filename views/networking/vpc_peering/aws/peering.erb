@@ -47,7 +47,7 @@ requester_vpc_id = ps.private_subnet_aws_resource.vpc_id %>
       <p>
         <strong>1. Accept the request.</strong> Sign in to AWS account <%= vp.peer_account_id %> and open the VPC
         console in <strong><%= aws.peer_region %></strong>
-        (<a href="<%= aws.console_url %>" target="_blank" rel="noopener noreferrer" class="font-medium text-orange-600 hover:text-orange-700">Open in AWS console</a>).
+        (<a href="<%= aws.console_url %>" target="_blank" rel="noopener noreferrer" class="font-medium text-primary-600 hover:text-primary-700">Open in AWS console</a>).
         Go to <strong>Peering connections</strong> and select <strong><%= pcx %></strong>. Check that the requester is
         account <%= aws.requester_account_id %>, VPC <%= requester_vpc_id %>, CIDR <%= local_cidr %>. Then choose
         <strong>Actions &gt; Accept request</strong>.

@@ -80,7 +80,7 @@
           -premailer-cellpadding: 0;
           -premailer-cellspacing: 0;
           -premailer-width: 100%;
-          background-color: #fef4ea;
+          background-color: <%= Branding.email_colors[:background] %>;
           margin: 0;
           padding: 0;
           width: 100%;
@@ -121,7 +121,7 @@
           -premailer-cellpadding: 0;
           -premailer-cellspacing: 0;
           -premailer-width: 100%;
-          background-color: #fef4ea;
+          background-color: <%= Branding.email_colors[:background] %>;
           border-bottom: 1px solid #edf2f7;
           border-top: 1px solid #edf2f7;
           margin: 0;
@@ -213,11 +213,11 @@
       }
 
       .button-primary {
-          background-color: #ea580c;
-          border-bottom: 8px solid #ea580c;
-          border-left: 18px solid #ea580c;
-          border-right: 18px solid #ea580c;
-          border-top: 8px solid #ea580c;
+          background-color: <%= Branding.email_colors[:primary] %>;
+          border-bottom: 8px solid <%= Branding.email_colors[:primary] %>;
+          border-left: 18px solid <%= Branding.email_colors[:primary] %>;
+          border-right: 18px solid <%= Branding.email_colors[:primary] %>;
+          border-top: 8px solid <%= Branding.email_colors[:primary] %>;
       }
 
       /* Utilities */

@@ -10,6 +10,9 @@
 
     <title><%= [Config.product_name, @page_title].compact.join(" - ") %></title>
     <%== assets(:css) %>
+    <% if (primary_style_html = Branding.console_style) %>
+      <style><%== primary_style_html %></style>
+    <% end %>
 
     <script
       src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"

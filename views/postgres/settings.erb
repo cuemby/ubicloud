@@ -172,7 +172,7 @@ pre_selected_values = {
   <div class="p-6">
     <div class="md:flex md:items-center md:justify-between pb-2 lg:pb-4">
       <div class="min-w-0 flex-1">
-        <h3 class="text-2xl font-bold leading-7 text-orange-600 sm:truncate sm:text-2xl sm:tracking-tight">
+        <h3 class="text-2xl font-bold leading-7 text-primary-600 sm:truncate sm:text-2xl sm:tracking-tight">
           Storage Auto-Scale In Progress
         </h3>
       </div>
@@ -191,7 +191,7 @@ pre_selected_values = {
                   provisioning new servers. You can cancel this operation before the failover begins.
                 </p>
 
-                <p class="mt-2 font-medium text-orange-700">
+                <p class="mt-2 font-medium text-primary-700">
                   Warning: If you cancel, automatic scale-up will not be re-triggered until disk usage drops below 80%
                   and rises again.
                 </p>
@@ -200,7 +200,7 @@ pre_selected_values = {
 
             <div class="mt-5 sm:ml-6 sm:mt-0 sm:flex sm:flex-shrink-0 sm:items-center">
               <div class="col-span-12 sm:col-span-2 flex justify-end items-end">
-                <%== part("components/form/submit_button", text: "Cancel Scale-Up", extra_class: "bg-orange-600 hover:bg-orange-500") %>
+                <%== part("components/form/submit_button", text: "Cancel Scale-Up", extra_class: "bg-primary-600 hover:bg-primary-500") %>
               </div>
             </div>
           </div>

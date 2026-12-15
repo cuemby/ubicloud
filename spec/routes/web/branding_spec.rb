@@ -86,6 +86,26 @@ RSpec.describe Clover, "branding" do
     end
   end
 
+  describe "primary colour" do
+    it "keeps the default colours when PRIMARY_COLOR is not set" do
+      visit "/login"
+      expect(page.html).not_to include("<style>")
+
+      Util.send_email(user.email, "Subject", body: ["Body"], button_title: "Button", button_link: "https://example.com")
+      expect(last_mail_html).to include("background-color: #ea580c;")
+    end
+
+    it "replaces the console and email colours when PRIMARY_COLOR is set" do
+      allow(Config).to receive(:primary_color).and_return("#2563eb")
+      visit "/login"
+      expect(page.find("head style", visible: :all).native.text).to eq(Branding.console_style)
+
+      Util.send_email(user.email, "Subject", body: ["Body"], button_title: "Button", button_link: "https://example.com")
+      expect(last_mail_html).to include("background-color: #2563eb;")
+      expect(last_mail_html).not_to include("#ea580c")
+    end
+  end
+
   describe "website and documentation links" do
     before do
       allow(Config).to receive_messages(

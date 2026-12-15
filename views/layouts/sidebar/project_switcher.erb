@@ -3,8 +3,8 @@
     <button
       type="button"
       class="
-        inline-flex w-full items-center gap-x-4 px-6 py-3 text-md font-semibold leading-6 text-white bg-orange-700
-        hover:bg-orange-800
+        inline-flex w-full items-center gap-x-4 px-6 py-3 text-md font-semibold leading-6 text-white bg-primary-700
+        hover:bg-primary-800
       "
       id="menu-button"
     >
@@ -28,7 +28,7 @@
       <% current_account.projects.each do |p| %>
         <a
           href="<%= p.path %>/dashboard"
-          class="block px-4 py-2 hover:bg-gray-100 hover:text-gray-900 <% if p.id == @project&.id %> bg-orange-50 text-orange-600 hover:bg-orange-50 hover:text-orange-700 <% end %>"
+          class="block px-4 py-2 hover:bg-gray-100 hover:text-gray-900 <% if p.id == @project&.id %> bg-primary-50 text-primary-600 hover:bg-primary-50 hover:text-primary-700 <% end %>"
           role="menuitem"
           tabindex="-1"
         >
