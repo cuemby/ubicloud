@@ -5,6 +5,7 @@ class Serializers::Vm < Serializers::Base
     base = {
       id: vm.ubid,
       name: vm.name,
+      hostname: vm.hostname,
       state: vm.display_state,
       location: vm.display_location,
       size: vm.display_size,

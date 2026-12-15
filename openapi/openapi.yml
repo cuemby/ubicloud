@@ -4876,6 +4876,11 @@ components:
         boot_image:
           description: Boot image of the VM
           type: string
+        hostname:
+          description: DNS name of the VM. It resolves to the public addresses of the VM once the VM is running. Null if VMs have no DNS names on this installation.
+          type: string
+          example: my-vm-name.vmhfy8gff8c67hasb0eez2k1pd.vm.example.com
+          nullable: true
         id:
           description: ID of the VM
           type: string
@@ -4921,6 +4926,7 @@ components:
       additionalProperties: false
       required:
         - boot_image
+        - hostname
         - id
         - ip4
         - ip4_enabled

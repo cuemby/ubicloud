@@ -43,6 +43,7 @@ class Project < Sequel::Model
     parseable_service_project_id
     postgres_service_project_id
     victoria_metrics_service_project_id
+    vm_service_project_id
   ].freeze
 
   def self.service_project?(id)

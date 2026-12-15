@@ -25,6 +25,7 @@ class Prog::Vm::Metal::MoveVm < Prog::Base
 
       old_name = vm.name
       vm.update(name: "moving-with-#{remote_storage_server.ubid}")
+      vm.rewrite_dns_records
       unset_prevent_destroy = !vm.prevent_destroy_set?
 
       new_vm = Prog::Vm::Nexus.assemble(

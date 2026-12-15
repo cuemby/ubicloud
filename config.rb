@@ -354,6 +354,10 @@ module Config
   override :load_balancer_service_hostname_v2, Config.load_balancer_service_hostname, string
   override :load_balancer_hostname_version_default, 2, int
 
+  # VM host names
+  optional :vm_service_project_id, uuid
+  optional :vm_service_hostname, string
+
   # ACME
   # The following are optional because they are only needed in production.
   # They are not needed in development or test.

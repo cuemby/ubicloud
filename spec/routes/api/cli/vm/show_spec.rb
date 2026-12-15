@@ -17,6 +17,7 @@ RSpec.describe Clover, "cli vm show" do
     expect(cli(%W[vm #{@ref} show])).to eq <<~END
       id: #{@vm.ubid}
       name: test-vm
+      hostname: 
       state: running
       location: eu-central-h1
       size: standard-2
@@ -42,6 +43,11 @@ RSpec.describe Clover, "cli vm show" do
           3: #{@fw.firewall_rules[2].ubid}  ::/0  0..65535  tcp  
           4: #{@fw.firewall_rules[3].ubid}  ::/0  0..65535  udp  
     END
+  end
+
+  it "shows the hostname if VMs have DNS names" do
+    expect(Config).to receive(:vm_service_hostname).and_return("vm.example.com").at_least(:once)
+    expect(cli(%W[vm #{@ref} show -f hostname])).to eq "hostname: test-vm.#{@vm.ubid}.vm.example.com\n"
   end
 
   it "shows empty subnet for VM without a private subnet" do

@@ -100,18 +100,16 @@ class DnsZone < Sequel::Model
     fail "Type needs to be specified if data is specified!" if data && type.nil?
 
     record_name = add_dot_if_missing(record_name)
-    records = records_dataset.where(name: record_name, tombstoned: false)
+    records = records_dataset.where(name: record_name)
     records = records.where(type:) if type
     records = records.where(data:) if data
+    tombstone_records(records)
+  end
 
-    DB[:dns_record].import(
-      [:id, :dns_zone_id, :name, :type, :ttl, :data, :tombstoned],
-      records.distinct.select_map([:name, :type, :ttl, :data]).map do
-        [DnsRecord.generate_uuid, id, *it, true]
-      end,
-    )
-
-    incr_refresh_dns_servers
+  # Delete the records of all names below the given name.
+  def delete_records_under(parent_name)
+    suffix = records_dataset.escape_like(add_dot_if_missing(parent_name))
+    tombstone_records(records_dataset.where(Sequel.like(:name, "%.#{suffix}")))
   end
 
   def purge_obsolete_records
@@ -151,6 +149,19 @@ class DnsZone < Sequel::Model
 
   def add_dot_if_missing(record_name)
     (record_name[-1] == ".") ? record_name : record_name + "."
+  end
+
+  private
+
+  def tombstone_records(records)
+    DB[:dns_record].import(
+      [:id, :dns_zone_id, :name, :type, :ttl, :data, :tombstoned],
+      records.where(tombstoned: false).distinct.select_map([:name, :type, :ttl, :data]).map do
+        [DnsRecord.generate_uuid, id, *it, true]
+      end,
+    )
+
+    incr_refresh_dns_servers
   end
 end
 

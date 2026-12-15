@@ -235,6 +235,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
 
     vm.update(display_state: "running", provisioned_at: Time.now)
     Clog.emit("vm provisioned", [vm, {provision: {vm_ubid: vm.ubid, vm_host_ubid: host.ubid, **vm.observe_provisioned("metal")}}])
+    vm.rewrite_dns_records
 
     hop_wait_and_wakeup_waiting_strand
   end
@@ -596,6 +597,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
     end
 
     vm.update(display_state: "deleting")
+    vm.delete_dns_records
 
     unless host.nil?
       if vm.gpu_partition

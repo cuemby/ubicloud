@@ -945,6 +945,24 @@ RSpec.describe Clover, "vm" do
         expect(page).to have_content "Ubuntu Noble 24.04 LTS"
       end
 
+      it "shows the hostname, and uses it in the SSH command once the virtual machine is provisioned" do
+        vm.update(ephemeral_net6: "2001:db8::/64")
+        visit "#{project.path}#{vm.path}"
+        expect(page).to have_no_content "Hostname"
+        expect(page).to have_content "ubi@2001:db8::2"
+
+        expect(Config).to receive(:vm_service_hostname).and_return("vm.example.com").at_least(:once)
+        hostname = "#{vm.name}.#{vm.ubid}.vm.example.com"
+        page.refresh
+        expect(page).to have_content "Hostname"
+        expect(page).to have_content hostname
+        expect(page).to have_content "ubi@2001:db8::2"
+
+        vm.update(provisioned_at: Time.now)
+        page.refresh
+        expect(page).to have_content "ubi@#{hostname}"
+      end
+
       it "shows the raw boot image reference when the boot image is a machine image" do
         vm.update(boot_image: "my-image@latest")
         visit "#{project.path}#{vm.path}"

@@ -106,6 +106,112 @@ RSpec.describe Vm do
     end
   end
 
+  describe "hostname" do
+    let(:dns_project) { Project.create(name: "dns") }
+    let(:zone) {
+      zone = DnsZone.create(project_id: dns_project.id, name: "vm.example.com")
+      Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")
+      zone
+    }
+    let(:vm) { create_vm(name: "web", ephemeral_net6: "2001:db8::/64", provisioned_at: Time.now) }
+
+    def enable_hostnames
+      zone
+      allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+    end
+
+    # Records have the time of their transaction, and specs run in a single one
+    def age_records
+      zone.records_dataset.update(created_at: Sequel[:created_at] - Sequel.lit("interval '1 minute'"))
+    end
+
+    # The records that remain after the DNS servers applied all changes in order
+    def live_records
+      zone.records_dataset.order(:created_at, Sequel.desc(:tombstoned)).all.each_with_object({}) do |r, h|
+        key = [r.name, r.type, r.data]
+        r.tombstoned ? h.delete(key) : h[key] = true
+      end.keys.sort
+    end
+
+    it "is nil and has no DNS records if no domain is configured" do
+      expect(vm.hostname).to be_nil
+      expect(vm.dns_zone).to be_nil
+      expect { vm.rewrite_dns_records }.not_to change(DnsRecord, :count)
+      expect { vm.delete_dns_records }.not_to change(DnsRecord, :count)
+    end
+
+    it "contains the name and the ID of the VM" do
+      enable_hostnames
+      expect(vm.hostname).to eq "web.#{vm.ubid}.vm.example.com"
+      expect(vm.dns_zone).to eq zone
+    end
+
+    it "is nil for the VMs of service projects and the VM pool" do
+      enable_hostnames
+      allow(Config).to receive(:postgres_service_project_id).and_return(vm.project_id)
+      expect(vm.hostname).to be_nil
+
+      allow(Config).to receive_messages(postgres_service_project_id: nil, vm_pool_project_id: vm.project_id)
+      expect(vm.hostname).to be_nil
+      expect(vm.dns_zone).to be_nil
+    end
+
+    it "has no DNS records if the zone does not exist" do
+      allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+      expect(vm.hostname).to eq "web.#{vm.ubid}.vm.example.com"
+      expect { vm.rewrite_dns_records }.not_to change(DnsRecord, :count)
+      expect { vm.delete_dns_records }.not_to change(DnsRecord, :count)
+    end
+
+    it "has an AAAA record, and an A record if there is a public IPv4 address" do
+      enable_hostnames
+      vm.rewrite_dns_records
+      expect(live_records).to eq [["web.#{vm.ubid}.vm.example.com.", "AAAA", "2001:db8::2"]]
+      expect(zone.refresh_dns_servers_set?(cached: false)).to be true
+
+      add_ipv4_to_vm(vm, "192.0.2.1")
+      2.times do
+        age_records
+        vm.rewrite_dns_records
+      end
+      expect(live_records).to eq [
+        ["web.#{vm.ubid}.vm.example.com.", "A", "192.0.2.1"],
+        ["web.#{vm.ubid}.vm.example.com.", "AAAA", "2001:db8::2"],
+      ]
+      expect(zone.records_dataset.distinct.select_map(:ttl)).to eq [10]
+    end
+
+    it "has no DNS records before the VM is provisioned and once it is being deleted" do
+      enable_hostnames
+      vm.update(provisioned_at: nil)
+      vm.rewrite_dns_records
+      expect(live_records).to eq []
+
+      vm.this.update(provisioned_at: Time.now, display_state: "deleting")
+      vm.rewrite_dns_records
+      expect(live_records).to eq []
+    end
+
+    it "replaces the records of earlier names, and leaves those of other VMs alone" do
+      enable_hostnames
+      other_vm = create_vm(name: "web", ephemeral_net6: "2001:db8:1::/64", provisioned_at: Time.now)
+      other_vm.rewrite_dns_records
+      vm.rewrite_dns_records
+      age_records
+
+      # The instance has the old name, as if another process renamed the VM
+      vm.this.update(name: "app")
+      vm.rewrite_dns_records
+      other_record = ["web.#{other_vm.ubid}.vm.example.com.", "AAAA", "2001:db8:1::2"]
+      expect(live_records).to contain_exactly(["app.#{vm.ubid}.vm.example.com.", "AAAA", "2001:db8::2"], other_record)
+      age_records
+
+      vm.update(name: "api")
+      vm.delete_dns_records
+      expect(live_records).to eq [other_record]
+    end
+  end
+
   describe "#load_balancer_state" do
     it "returns nil if there is no related object" do
       expect(vm.load_balancer_state).to be_nil

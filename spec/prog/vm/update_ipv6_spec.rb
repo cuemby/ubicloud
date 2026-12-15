@@ -125,6 +125,21 @@ RSpec.describe Prog::Vm::UpdateIpv6 do
     expect(lb.rewrite_dns_records_set?).to be true
   end
 
+  it "updates the DNS record of the VM" do
+    dns_project = Project.create(name: "dns")
+    allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+    zone = DnsZone.create(project_id: dns_project.id, name: "vm.example.com")
+    Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")
+    vm.update(provisioned_at: Time.now, ephemeral_net6: "2001:db8:1::/64")
+    vm.rewrite_dns_records
+    vm.update(ephemeral_net6: "2001:db8:2::/64")
+    expect(sshable).to receive(:_cmd)
+
+    expect { pr.start_vm }.to exit({"msg" => "VM test updated"})
+    expect(zone.records_dataset.where(:tombstoned).select_map(:data)).to eq ["2001:db8:1::2"]
+    expect(zone.records_dataset.where(data: "2001:db8:2::2", tombstoned: false).select_map(:name)).to eq ["test.#{vm.ubid}.vm.example.com."]
+  end
+
   it "does not start metadata endpoint service if not load balancer" do
     inhost_name = vm.inhost_name
     nic = vm.nics.first

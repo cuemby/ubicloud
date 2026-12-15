@@ -187,9 +187,9 @@ UUIDs of existing projects:
 `MONITORING_SERVICE_PROJECT_ID`, `PARSEABLE_SERVICE_PROJECT_ID`,
 `CONTROL_PLANE_METRICS_SERVICE_PROJECT_ID`,
 `API_METRICS_SERVICE_PROJECT_ID`, `ROLLOUTS_PROJECT_ID`, and the ones for
-GitHub runners, Kubernetes, load balancers, machine images and inference
-endpoints. `region-bring-up.md` says which you need and how to create
-them. None is required to start the control plane.
+GitHub runners, Kubernetes, load balancers, virtual machine names, machine
+images and inference endpoints. `region-bring-up.md` says which you need
+and how to create them. None is required to start the control plane.
 
 ### Other settings
 

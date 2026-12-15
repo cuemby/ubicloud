@@ -66,6 +66,21 @@ RSpec.describe DnsZone do
     end
   end
 
+  describe "#delete_records_under" do
+    it "deletes the records of all names below the given name, and no others" do
+      ["a.id1", "b.id1", "c.d.id1", "id1", "a.xid1", "a.id2", "a.id_"].each do |name|
+        dns_zone.insert_record(record_name: "#{name}.example.com", type: "A", ttl: 10, data: "1.2.3.4")
+      end
+      deleted = -> { dns_zone.records_dataset.where(:tombstoned).select_order_map(:name) }
+
+      dns_zone.delete_records_under("id1.example.com")
+      expect(deleted.call).to eq %w[a.id1.example.com. b.id1.example.com. c.d.id1.example.com.]
+
+      dns_zone.delete_records_under("id_.example.com.")
+      expect(deleted.call).to eq %w[a.id1.example.com. a.id_.example.com. b.id1.example.com. c.d.id1.example.com.]
+    end
+  end
+
   it "returns record_name with dot" do
     expect(dns_zone.add_dot_if_missing("pg-name.postgres.ubicloud.com")).to eq("pg-name.postgres.ubicloud.com.")
     expect(dns_zone.add_dot_if_missing("pg-name.postgres.ubicloud.com.")).to eq("pg-name.postgres.ubicloud.com.")

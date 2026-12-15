@@ -25,6 +25,7 @@ RSpec.describe Serializers::Vm do
       expected_result = {
         id: vm.ubid,
         name: "test-vm",
+        hostname: nil,
         boot_image: "ubuntu-noble",
         state: "running",
         location: "eu-central-h1",
@@ -46,6 +47,7 @@ RSpec.describe Serializers::Vm do
       expected_result = {
         id: vm.ubid,
         name: "test-vm",
+        hostname: nil,
         boot_image: "ubuntu-noble",
         state: "running",
         location: "eu-central-h1",
@@ -64,6 +66,11 @@ RSpec.describe Serializers::Vm do
       }
 
       expect(prepare_for_comparison(described_class.serialize_internal(vm, {detailed: true}))).to eq(expected_result)
+    end
+
+    it "includes the hostname if VMs have DNS names" do
+      expect(Config).to receive(:vm_service_hostname).and_return("vm.example.com").at_least(:once)
+      expect(described_class.serialize_internal(vm)[:hostname]).to eq "test-vm.#{vm.ubid}.vm.example.com"
     end
 
     it "serializes a VM whose user_nic is gone (mid-destroy) without raising" do
