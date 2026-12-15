@@ -345,7 +345,7 @@ cli_ldflags = lambda do |version|
 end
 
 write_cli_makefile = lambda do |filename, version = cli_version.call|
-  File.write(filename, "all:\n\tgo build -ldflags '-X main.version=#{version}' -tags osusergo,netgo")
+  File.write(filename, "all:\n\tgo build -ldflags '#{cli_ldflags.call(version)}' -tags osusergo,netgo")
 end
 
 desc "Compile cli/ubi binary for current platform"

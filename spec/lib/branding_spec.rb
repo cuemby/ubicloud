@@ -50,8 +50,8 @@ RSpec.describe Branding do
     end
 
     it "returns the CSP hash source of the inline style" do
-      css = described_class.console_style
-      expect(described_class.csp_style_sources(css)).to eq(["'sha256-#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(css))}'"])
+      # printf '%s' ':root{--color-primary-600:37 99 235;}' | openssl dgst -sha256 -binary | base64
+      expect(described_class.csp_style_sources(":root{--color-primary-600:37 99 235;}")).to eq(["'sha256-dMRVWDAsdL+RsQtWgDc2fHDn5afMeowqrlXPYmMjnwo='"])
     end
   end
 

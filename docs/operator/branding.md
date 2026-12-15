@@ -11,7 +11,7 @@ like Ubicloud.
 
 | Variable | Default | Used for |
 | --- | --- | --- |
-| `PRODUCT_NAME` | `Ubicloud` | Page titles, the admin site title, logo alternative text, email subjects, bodies, sign-off and copyright, flash and error messages, help text in the console and CLI |
+| `PRODUCT_NAME` | `Ubicloud` | Page titles, the admin site title, logo alternative text, email subjects, bodies, sign-off and copyright, flash and error messages, help text in the console and CLI, invoice and recovery code file names |
 | `SUPPORT_EMAIL` | `support@ubicloud.com` | Every support address shown in the console, in emails and in error messages, and the footer's mail link |
 | `WEBSITE_URL` | `https://www.ubicloud.com` | Marketing links, and the base of the documentation links below |
 | `DOCS_URL` | `$WEBSITE_URL/docs` | The documentation link in the top bar and the dashboard, and links to specific documentation pages |
@@ -20,6 +20,7 @@ like Ubicloud.
 | `TERMS_OF_SERVICE_URL` | `$DOCS_URL/about/terms-of-service` | The terms of service notice on the sign-in pages |
 | `PRIVACY_POLICY_URL` | `$DOCS_URL/about/privacy-policy` | The privacy policy notice on the sign-in pages |
 | `SOURCE_CODE_URL` | `https://github.com/ubicloud/ubicloud` | The source code links of the console and the admin site |
+| `SHOW_SOURCE_CODE_LINK` | `false` | Whether the console links the running commit's source code |
 | `LOGO_PATH` | `/logo-primary.png` | The logo on light backgrounds: sign-in pages, the mobile top bar, emails and invoice PDFs |
 | `LOGO_WHITE_PATH` | `/logo-white.png` | The logo on the coloured sidebar |
 | `FAVICON_PATH` | `/favicon.ico` | The favicon of the console and the admin site |
@@ -69,8 +70,10 @@ colour and stays orange.
 
 ### Source code link
 
-The signed-out pages' footer and the signed-in console's top bar link to
-the source code of the running commit, `$SOURCE_CODE_URL/tree/<commit>`,
+The signed-out pages' footer always links to `SOURCE_CODE_URL` with the
+GitHub icon. When `SHOW_SOURCE_CODE_LINK` is `true`, the signed-out pages'
+footer and the signed-in console's top bar also link to the source code
+of the running commit, `$SOURCE_CODE_URL/tree/<commit>`,
 or to `SOURCE_CODE_URL` when the commit is unknown. The admin site's
 footer links the commit to `$SOURCE_CODE_URL/commit/<commit>`. The commit
 comes from `GIT_COMMIT_HASH`, which `loader.rb` sets from
@@ -108,7 +111,8 @@ would break existing data:
 - GitHub runner labels such as `ubicloud-standard-2`;
 - the name of the `ubi` CLI program;
 - internal names such as Clover and class names;
-- invoice file names, which are also the keys of stored invoice PDFs.
+- the keys of stored invoice PDFs, `Ubicloud-YYYY-MM-<number>.pdf`; the
+  names of invoice attachments and downloads follow `PRODUCT_NAME`.
 
 ## Placeholder brand
 

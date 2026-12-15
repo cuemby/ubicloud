@@ -12,9 +12,11 @@
   </a>
 </div>
 
-<div class="mt-4 w-full text-center text-xs text-gray-400">
-  <a href="<%= Branding.source_code_link %>" target="_blank" class="hover:text-gray-500"><%= Branding.source_code_label %></a>
-</div>
+<% if Config.show_source_code_link %>
+  <div class="mt-4 w-full text-center text-xs text-gray-400">
+    <a href="<%= Branding.source_code_link %>" target="_blank" class="hover:text-gray-500"><%= Branding.source_code_label %></a>
+  </div>
+<% end %>
 
 <% if Config.managed_service %>
   <div class="text-sm text-gray-500 text-center <%= offset %> w-full">

@@ -34,7 +34,7 @@ class Invoice < Sequel::Model
   end
 
   def filename
-    "Ubicloud-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
+    "#{Config.product_name}-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
   end
 
   %i[subtotal cost].each do |meth|
@@ -81,7 +81,7 @@ class Invoice < Sequel::Model
         "non_eu"
       end
     end
-    "#{begin_time.utc.strftime("%Y/%m")}/#{group}/#{filename}"
+    "#{begin_time.utc.strftime("%Y/%m")}/#{group}/Ubicloud-#{begin_time.utc.strftime("%Y-%m")}-#{invoice_number}.pdf"
   end
 
   def after_destroy

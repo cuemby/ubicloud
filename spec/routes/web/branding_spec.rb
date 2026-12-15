@@ -111,7 +111,19 @@ RSpec.describe Clover, "branding" do
       allow(Config).to receive_messages(source_code_url: "https://git.example.com/cloud", git_commit_hash: "abc12345")
     end
 
-    it "is shown in the footer and the top bar" do
+    it "is not shown by default" do
+      visit "/login"
+      expect(page).to have_link(href: "https://git.example.com/cloud")
+      expect(page).to have_no_link("Source code (abc12345)")
+      expect(page).to have_no_link(href: "https://git.example.com/cloud/tree/abc12345")
+
+      login(user.email)
+      visit "#{project.path}/dashboard"
+      expect(page).to have_no_css("a[href='https://git.example.com/cloud/tree/abc12345']")
+    end
+
+    it "is shown in the footer and the top bar when SHOW_SOURCE_CODE_LINK is set" do
+      allow(Config).to receive(:show_source_code_link).and_return(true)
       visit "/login"
       expect(page).to have_link("Source code (abc12345)", href: "https://git.example.com/cloud/tree/abc12345")
       expect(page).to have_link(href: "https://git.example.com/cloud")
@@ -119,6 +131,22 @@ RSpec.describe Clover, "branding" do
       login(user.email)
       visit "#{project.path}/dashboard"
       expect(page).to have_css("a[title='Source code (abc12345)'][href='https://git.example.com/cloud/tree/abc12345']")
+    end
+  end
+
+  describe "file names" do
+    before do
+      allow(Config).to receive(:product_name).and_return("Example Cloud")
+    end
+
+    it "name the recovery codes download after the product" do
+      login(user.email)
+      visit "/account/multifactor-manage"
+      click_link "Enable"
+      totp = ROTP::TOTP.new(find_by_id("otp-secret").text)
+      fill_in "Authentication Code", with: totp.now
+      click_button "Enable One-Time Password Authentication"
+      expect(page).to have_css("a[download='example-cloud-recovery-codes.txt']")
     end
   end
 

@@ -106,6 +106,8 @@ module Config
   override :privacy_policy_url, "#{Config.docs_url}/about/privacy-policy", string
   # Repository of the source code that this control plane runs
   override :source_code_url, "https://github.com/ubicloud/ubicloud", string
+  # Show a link to the running commit's source code in the console
+  override :show_source_code_link, false, bool
   # Paths of images served from public/
   override :logo_path, "/logo-primary.png", string
   override :logo_white_path, "/logo-white.png", string
