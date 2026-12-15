@@ -303,6 +303,16 @@ module Config
   override :github_ubuntu_2604_x64_gce_image, "projects/ubicloud-images/global/images/github-ubuntu-2604-20261124-0-1", string
   override :postgres_gce_image_gcp_project_id, "ubicloud-images", string
 
+  # Rollouts
+  # Locations whose hosts boot image and rhizome rollouts update, in the
+  # order boot image rollouts update them. Defaults to github-runners,
+  # hetzner-fsn1, hetzner-hel1 and leaseweb-wdc02.
+  override :rollout_stage_location_ids, "6b9ef786-b842-8420-8c65-c25e3d4bdf3d,caa7a807-36c5-8420-a75c-f906839dad71,1f214853-0bc4-8020-b910-dffb867ef44f,e0865080-9a3d-8020-a812-f5817c7afe7f", array(uuid)
+  # Locations from each of which a rhizome rollout first updates one host
+  # and tests it with a new VM. Defaults to hetzner-fsn1 and
+  # leaseweb-wdc02.
+  override :rollout_rhizome_initial_location_ids, "caa7a807-36c5-8420-a75c-f906839dad71,e0865080-9a3d-8020-a812-f5817c7afe7f", array(uuid)
+
   # Allocator
   override :allocator_target_host_utilization, 0.72, float
   override :allocator_target_premium_host_utilization, 0.85, float

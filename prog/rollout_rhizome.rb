@@ -28,11 +28,11 @@ class Prog::RolloutRhizome < Prog::Base
       )
       .where(id: BootImage.where(name: Config.default_boot_image_name).exclude(activated_at: nil).select(:vm_host_id))
 
-    initial_host_ids = [
-      initial_vm_host_ds.where(location_id: Location::HETZNER_FSN1_ID).get(:id),
-      initial_vm_host_ds.where(location_id: Location::LEASEWEB_WDC02_ID).get(:id),
-    ]
-    initial_host_ids.compact!
+    initial_host_ids = DB.ignore_duplicate_queries do
+      Config.rollout_rhizome_initial_location_ids.filter_map do |location_id|
+        initial_vm_host_ds.where(location_id:).get(:id)
+      end
+    end
 
     initial_github_runner_host_ds = vm_host_ds
       .where(location_id: Location::GITHUB_RUNNERS_ID)
@@ -46,12 +46,7 @@ class Prog::RolloutRhizome < Prog::Base
       end
     end
 
-    location_ids = [
-      Location::HETZNER_FSN1_ID,
-      Location::HETZNER_HEL1_ID,
-      Location::GITHUB_RUNNERS_ID,
-      Location::LEASEWEB_WDC02_ID,
-    ]
+    location_ids = Config.rollout_stage_location_ids
 
     remaining_host_ids = VmHost
       .order(Sequel.case({{id: unavailable_ids} => 1}, 0), :created_at)
