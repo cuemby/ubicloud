@@ -61,6 +61,31 @@ RSpec.describe Clover, "branding" do
     end
   end
 
+  describe "logos and favicon" do
+    before do
+      allow(Config).to receive_messages(
+        logo_path: "/brand/logo.png",
+        logo_white_path: "/brand/logo-white.png",
+        favicon_path: "/brand/favicon.svg",
+      )
+    end
+
+    it "use the configured paths in the console and emails" do
+      visit "/login"
+      expect(page).to have_css("img[src='/brand/logo.png']")
+      expect(page).to have_css("link[rel=icon][href='/brand/favicon.svg'][type='image/svg+xml']", visible: :all)
+
+      login(user.email)
+      visit "#{project.path}/dashboard"
+      expect(page).to have_css("img[src='/brand/logo-white.png']")
+      expect(page).to have_css("img[src='/brand/logo.png']")
+      expect(page.html).not_to include("logo-primary.png")
+
+      Util.send_email(user.email, "Subject", body: ["Body"])
+      expect(last_mail_html).to include("src=\"#{Config.base_url}/brand/logo.png\"")
+    end
+  end
+
   describe "website and documentation links" do
     before do
       allow(Config).to receive_messages(

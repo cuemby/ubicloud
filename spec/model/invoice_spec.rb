@@ -275,6 +275,13 @@ RSpec.describe Invoice do
       PDF::Reader.new(StringIO.new(invoice.generate_pdf)).pages.map(&:text).join(" ")
     end
 
+    it "uses the logo at LOGO_PATH and the product name as the creator" do
+      allow(Config).to receive_messages(logo_path: "/logo-white.png", product_name: "Example Cloud")
+      expect_any_instance_of(Prawn::Document).to receive(:image).with("public/logo-white.png", height: 25, position: :left)
+      info = PDF::Reader.new(StringIO.new(invoice.generate_pdf)).info
+      expect(info[:Creator]).to eq("Example Cloud")
+    end
+
     it "renders the discount label for line items with a discount" do
       update_content(
         subtotal: 10.0, cost: 8.0, credit: 0.0, discount: 0.0,

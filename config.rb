@@ -104,6 +104,10 @@ module Config
   override :support_url, "#{Config.docs_url}/about/support", string
   override :terms_of_service_url, "#{Config.docs_url}/about/terms-of-service", string
   override :privacy_policy_url, "#{Config.docs_url}/about/privacy-policy", string
+  # Paths of images served from public/
+  override :logo_path, "/logo-primary.png", string
+  override :logo_white_path, "/logo-white.png", string
+  override :favicon_path, "/favicon.ico", string
   override :database_timeout, 10, int
   override :database_timeout_web, Config.database_timeout, int
   override :database_timeout_respirate, Config.database_timeout, int

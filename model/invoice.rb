@@ -318,7 +318,7 @@ class Invoice < Sequel::Model
     # Row 1, Left Column: Logo and issuer information
     row_y = pdf.bounds.top
     row = pdf.bounding_box([0, row_y], width: column_width) do
-      path = "public/logo-primary.png"
+      path = "public#{Config.logo_path}"
       pdf.image path, height: 25, position: :left
       pdf.move_down 10
       pdf.text data.issuer_name, style: :semibold, color: dark_gray if data.issuer_name

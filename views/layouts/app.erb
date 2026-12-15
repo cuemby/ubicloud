@@ -6,7 +6,7 @@
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="icon" href="<%= Config.favicon_path %>" type="<%= Branding.favicon_type %>">
 
     <title><%= [Config.product_name, @page_title].compact.join(" - ") %></title>
     <%== assets(:css) %>

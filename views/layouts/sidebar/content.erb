@@ -1,7 +1,7 @@
 <div class="flex grow flex-col gap-y-5 overflow-y-auto bg-orange-600 px-6">
   <div class="flex h-16 shrink-0 items-center">
     <a href="<%= @project_permissions ? "#{@project.path}/dashboard" : "/project" %>">
-      <img class="h-6 w-auto" src="/logo-white.png" alt="<%= Config.product_name %>">
+      <img class="h-6 w-auto" src="<%= Config.logo_white_path %>" alt="<%= Config.product_name %>">
     </a>
   </div>
 
