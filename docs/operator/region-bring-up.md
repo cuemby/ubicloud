@@ -225,20 +225,34 @@ the services you run:
 
 | Service | Rule | Where |
 | --- | --- | --- |
-| Managed PostgreSQL, 1 standby (`async`) | New servers must not share a host with the resource's existing servers: 2 hosts. Leaseweb locations exclude by host; other providers exclude by the host's `data_center` value, so servers must be in different data centers | `model/postgres/metal/postgres_resource.rb`, `lib/option.rb` |
-| Managed PostgreSQL, 2 standbys (`sync`) | 3 servers, so **at least 3 hosts** (3 data centers outside Leaseweb) | same |
+| Managed PostgreSQL, 1 standby (`async`) | 2 servers, so at least 2 hosts (2 data centers if the location has more than one, see below) | `model/postgres/metal/postgres_resource.rb`, `lib/option.rb` |
+| Managed PostgreSQL, 2 standbys (`sync`) | 3 servers, so **at least 3 hosts** (3 data centers if the location has more than one) | same |
 | DNS servers | A new server of a zone excludes the hosts of the zone's existing servers in the same location | `prog/dns_zone/setup_dns_server_vm.rb` |
 | VictoriaMetrics | Same, per resource | `prog/victoria_metrics/victoria_metrics_server_nexus.rb` |
 | Kubernetes control-plane nodes | Excluded by host | `prog/kubernetes/kubernetes_node_nexus.rb` |
 
+Managed PostgreSQL picks its rule from the `data_center` values of the
+hosts in the location:
+
+- **One value, or none**: a new server avoids every host the resource
+  already uses.
+- **More than one value**: a new server avoids every data center the
+  resource already uses. Hosts with an empty value are not candidates
+  once a data center is excluded.
+- **Leaseweb locations**: a new server avoids only the primary's host, so
+  2 standbys can share a host.
+
+Outside Leaseweb, servers being replaced on purpose, such as for a
+resize, do not count, so their hosts can be reused. The host of an
+unavailable server is not reused when the rule is by host: with 2
+standbys on 3 hosts, a failed host leaves no place for a replacement
+until it is repaired or another host is added.
+
 `data_center` is read from the provider's API for hosts that have one
 (`pull_data_center` for Hetzner and Leaseweb). For a host with no
-provider API it stays empty. How the PostgreSQL placement filter treats
-empty values was not verified, so for a region of hosts with no provider
-API, test managed PostgreSQL high availability on a staging region before
-offering it, and do not turn `ALLOW_UNSPREAD_SERVERS` on to get around a
-placement failure without understanding that two replicas can then share a
-host and fail together.
+provider API it stays empty. Do not turn `ALLOW_UNSPREAD_SERVERS` on to
+get around a placement failure without understanding that two replicas
+can then share a host and fail together.
 
 For a first region, 3 hosts is the smallest layout that supports
 everything above, with a DNS zone served from 2 of them. Fewer hosts are
