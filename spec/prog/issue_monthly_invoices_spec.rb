@@ -168,6 +168,22 @@ RSpec.describe Prog::IssueMonthlyInvoices do
       expect(prog.invoiced_month).to eq "2026-11"
     end
 
+    it "charges one invoice per run, in id order" do
+      enable
+      first, second = Array.new(2) { create_invoice(project) }.sort_by(&:id)
+
+      expect { prog.charge }.to nap(0)
+      expect(first.reload.status).to eq "below_minimum_threshold"
+      expect(second.reload.status).to eq "unpaid"
+      expect(prog.last_invoice_id).to eq first.id
+
+      expect { prog.charge }.to nap(0)
+      expect(second.reload.status).to eq "below_minimum_threshold"
+      expect(prog.last_invoice_id).to eq second.id
+
+      expect { prog.charge }.to hop("wait")
+    end
+
     it "logs an invoice whose charge fails, charges the others, and does not retry it" do
       enable
       billing_info = BillingInfo.create(stripe_id: "cs_1234567890")
@@ -180,7 +196,7 @@ RSpec.describe Prog::IssueMonthlyInvoices do
       expect(Clog).to receive(:emit).with("Could not charge monthly invoice", hash_including(invoice: failing.ubid)).and_call_original
       allow(Clog).to receive(:emit).and_call_original
 
-      expect { prog.charge }.to nap(0)
+      2.times { expect { prog.charge }.to nap(0) }
       expect(failing.reload.status).to eq "unpaid"
       expect(below_threshold.reload.status).to eq "below_minimum_threshold"
 

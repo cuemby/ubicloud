@@ -4,7 +4,9 @@
 # with billing records in the month, and charges them. It does nothing
 # unless MONTHLY_INVOICING_ENABLED and STRIPE_SECRET_KEY are both set.
 class Prog::IssueMonthlyInvoices < Prog::Base
-  BATCH_SIZE = 100
+  # Projects invoiced per run of the issue label, so that each run stays
+  # well within the time a label may take.
+  BATCH_SIZE = 10
 
   # How long after a month ends its invoices are issued, so that the
   # billing records of its last hours are complete.
@@ -76,25 +78,26 @@ class Prog::IssueMonthlyInvoices < Prog::Base
   label def charge
     hop_wait unless self.class.enabled?
 
-    ds = Invoice.where(begin_time:, status: "unpaid").order(:id).limit(BATCH_SIZE)
+    ds = Invoice.where(begin_time:, status: "unpaid").order(:id)
     ds = ds.where { it.id > last_invoice_id } if last_invoice_id
-    invoices = ds.all
 
-    if invoices.empty?
+    unless (invoice = ds.first)
       Clog.emit("Charged monthly invoices", {monthly_invoices_charged: {month:}})
       self.invoiced_month = month
       hop_wait
     end
 
-    # Each invoice is charged once per month's run. Invoice#charge logs
-    # and emails failed charges itself, and records them on the invoice.
-    invoices.each do |invoice|
+    # Each run charges one invoice, and moves past it whatever the
+    # outcome, so an invoice is charged once per month's run.
+    # Invoice#charge logs and emails failed charges itself, and records
+    # them on the invoice.
+    self.last_invoice_id = invoice.id
+    begin
       invoice.charge
     rescue => ex
       Clog.emit("Could not charge monthly invoice", Util.exception_to_hash(ex, into: {invoice: invoice.ubid}))
     end
 
-    self.last_invoice_id = invoices.last.id
     nap 0
   end
 end

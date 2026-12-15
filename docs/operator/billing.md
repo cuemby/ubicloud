@@ -204,12 +204,13 @@ setting stops the job at its next step; the strand stays and waits.
 Six hours after a month ends, the job:
 
 1. issues an invoice for the month to every project with billing records
-   in it, a hundred projects per database transaction, skipping projects
+   in it, ten projects per database transaction, skipping projects
    that already have an invoice for the month;
-2. calls `Invoice#charge` once on each unpaid invoice of the month, in
-   id order. Each invoice is then paid, below the minimum charge, waiting
-   for a bank transfer, or still unpaid if no payment method could be
-   charged, in which case the customer is emailed;
+2. calls `Invoice#charge` once on each unpaid invoice of the month, one
+   invoice per step, in id order. Each invoice is then paid, below the
+   minimum charge, waiting for a bank transfer, or still unpaid if no
+   payment method could be charged, in which case the customer is
+   emailed;
 3. records the month as done, and waits for the next one.
 
 The job can be stopped and restarted at any point. A project never gets
