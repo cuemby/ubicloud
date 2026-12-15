@@ -41,4 +41,23 @@ RSpec.describe Clover, "branding" do
       expect(last_mail_html).not_to include("Ubicloud")
     end
   end
+
+  describe "support email" do
+    before do
+      allow(Config).to receive(:support_email).and_return("help@example.com")
+    end
+
+    it "is used in the footer, flash messages and emails" do
+      visit "/login"
+      expect(page).to have_link(href: "mailto:help@example.com")
+
+      user.suspend
+      fill_in "Email Address", with: user.email
+      click_button "Sign in"
+      fill_in "Password", with: TEST_USER_PASSWORD
+      click_button "Sign in"
+      expect(page).to have_flash_error(/reach out to our support team at help@example\.com\.\z/)
+      expect(Mail::TestMailer.deliveries.last.body.encoded).to include("help@example.com")
+    end
+  end
 end
