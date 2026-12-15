@@ -1,6 +1,7 @@
 # Overlay for docker-compose.yml that runs a local lab control plane:
 # the image is built from this checkout, OVERRIDE_DIR loads overrides/,
-# the placeholder brand in overrides/brand/ is applied, PostgreSQL is not
+# the placeholder brand in overrides/brand/ and the placeholder invoice
+# issuer and rates in overrides/billing/ are applied, PostgreSQL is not
 # published on the host, the console listens on localhost only, and log
 # output is not buffered. Billing stays off because no Stripe key is set.
 # See docs/operator/local-lab.md.
@@ -27,10 +28,12 @@ services:
   app:
     <<: *lab-image
     container_name: !reset null
-    # The placeholder brand: settings in brand.env, images served at /brand
+    # The placeholder brand: settings in brand.env, images served at /brand.
+    # The placeholder invoice issuer and billing rates: billing.env
     env_file: !override
       - .env
       - ../overrides/brand/brand.env
+      - ../overrides/billing/billing.env
     volumes:
       - ../overrides/brand:/app/public/brand:ro
     environment:

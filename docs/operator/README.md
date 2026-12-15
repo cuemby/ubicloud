@@ -14,6 +14,11 @@ a running cloud.
   GitHub-hosted runners and a weekly merge of upstream `main`.
 - [Branding](branding.md): the settings for the product name, support
   address, links, logos, colour and source code link.
+- [Billing](billing.md): billing rates, invoice issuers and VAT, the
+  invoice PDF, the monthly invoicing job, Stripe, and turning billing
+  off.
+- [Locations](locations.md): adding locations, the PostgreSQL and
+  Kubernetes locations, hiding the seeded locations, and rollout stages.
 
 ## Not written yet
 
@@ -28,8 +33,6 @@ The topics below are planned. Each is a heading only for now.
 ### Database setup and migrations
 
 ### Adding hosts and providers
-
-### Billing
 
 ### Customising behaviour with OVERRIDE_DIR
 

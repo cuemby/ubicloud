@@ -25,5 +25,10 @@ OVERRIDE_DIR=overrides bundle exec rspec overrides/spec
 branding settings, and the images it points at are served at `/brand` by
 the local lab. See `docs/operator/branding.md`.
 
+`billing/` holds a placeholder invoice issuer, `invoice_issuers.yml`, and
+placeholder billing rates for a placeholder location, `billing_rates/`.
+`billing.env` points the billing settings at them for the local lab. None
+of them is real. See `docs/operator/billing.md`.
+
 See `docs/operator/local-lab.md` for running a local control plane with these
 overrides loaded.
