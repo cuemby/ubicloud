@@ -28,6 +28,7 @@ class Vm < Sequel::Model
   one_to_one :vm_gcp_resource, key: :id, read_only: true
   one_to_one :init_script, class: :VmInitScript, key: :id, read_only: true
   one_to_one :github_runner, read_only: true
+  one_to_many :vm_host_port_forwards, read_only: true
 
   many_through_many :private_subnet_firewalls,
     [
@@ -353,5 +354,6 @@ end
 #  run_command                 | run_command_vm_id_fkey                               | (vm_id) REFERENCES vm(id) ON DELETE CASCADE
 #  victoria_metrics_server     | victoria_metrics_server_vm_id_fkey                   | (vm_id) REFERENCES vm(id)
 #  vm_gcp_resource             | vm_gcp_resource_id_fkey                              | (id) REFERENCES vm(id) ON DELETE CASCADE
+#  vm_host_port_forward        | vm_host_port_forward_vm_id_fkey                      | (vm_id) REFERENCES vm(id)
 #  vm_init_script              | vm_init_script_id_fkey                               | (id) REFERENCES vm(id)
 #  vm_storage_volume           | vm_storage_volume_vm_id_fkey                         | (vm_id) REFERENCES vm(id)

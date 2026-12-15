@@ -40,5 +40,34 @@ RSpec.describe Prog::SetupNftables do
 
       expect { sn.start }.to exit({"msg" => "nftables was setup"})
     end
+
+    context "when the host shares its IPv4 address" do
+      def shared_ipv4_config
+        config = nil
+        expect(sn.sshable).to receive(:_cmd) do |command|
+          *args, config = command.shellsplit
+          expect(args).to eq ["sudo", "host/bin/setup-nftables.rb", "[]", sn.vm_host.assigned_host_addresses_dataset.select_order_map(:ip).map { it.network.to_s }.to_json]
+        end
+        expect { sn.start }.to exit({"msg" => "nftables was setup"})
+        JSON.parse(config)
+      end
+
+      before { vmh.update(shared_ipv4_enabled: true) }
+
+      it "passes the address and no port forwards by default" do
+        expect(shared_ipv4_config).to eq("address" => "1.1.1.1", "max_connections_per_vm" => 2048, "port_forwards" => [])
+      end
+
+      it "passes the port forwards with the link addresses of the VMs" do
+        vm = create_vm(vm_host_id: vmh.id, local_vetho_ip: "169.254.0.10")
+        vmh.add_port_forward(vm:, protocol: "udp", host_port: 53)
+        vmh.add_port_forward(vm:, protocol: "tcp", host_port: 5432, vm_port: 5433)
+
+        expect(shared_ipv4_config["port_forwards"]).to eq [
+          {"protocol" => "tcp", "host_port" => 5432, "vm_address" => "169.254.0.11", "vm_port" => 5433},
+          {"protocol" => "udp", "host_port" => 53, "vm_address" => "169.254.0.11", "vm_port" => 53},
+        ]
+      end
+    end
   end
 end

@@ -17,6 +17,7 @@ require_relative "cloud_hypervisor"
 require_relative "storage_volume"
 require_relative "csum_guard_setup"
 require_relative "veth_gro_setup"
+require_relative "shared_ipv4_setup"
 
 class VmSetup
   Nic = Struct.new(:net6, :net4, :tap, :mac, :private_ipv4_gateway)
@@ -400,7 +401,11 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
       local_ip.next_sib.network.to_s]
 
     r "ip", "addr", "replace", "#{vetho}/32", "dev", "vetho#{@vm_name}"
-    r "ip", "route", "replace", vm, "dev", "vetho#{@vm_name}" if ip4
+    if ip4
+      r "ip", "route", "replace", vm, "dev", "vetho#{@vm_name}"
+    elsif SharedIpv4Setup.enabled?
+      r "ip", "route", "replace", "#{vethi}/32", "dev", "vetho#{@vm_name}"
+    end
     r "echo 1 > :path", path: "/proc/sys/net/ipv4/conf/vetho#{@vm_name}/proxy_arp"
 
     r "ip", "-n", @vm_name, "addr", "replace", "#{vethi}/32", "dev", "vethi#{@vm_name}"
@@ -450,15 +455,17 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
   end
 
   def generate_nat4_rules(ip4, private_ip, local_ip4)
-    return unless ip4
+    return unless ip4 || SharedIpv4Setup.enabled?
 
-    public_ipv4 = NetAddr::IPv4Net.parse(ip4).network.to_s
     private_ipv4_addr = NetAddr::IPv4Net.parse(private_ip)
     private_ipv4 = (private_ipv4_addr.netmask.prefix_len == 32) ? private_ipv4_addr.network.to_s : private_ipv4_addr.nth(1).to_s
     # dnsmasq sources its upstream IPv4 DNS queries from the vethi link
     # address, a 169.254.0.0/16 address that is not routable beyond the
     # host, so they must be NATed to the public address.
     vethi_ipv4 = NetAddr::IPv4Net.parse(local_ip4).next_sib.network.to_s
+    # Without a public address, the host shares its own: translate to the link
+    # address, which the host then translates again (see SharedIpv4Setup).
+    public_ipv4 = ip4 ? NetAddr::IPv4Net.parse(ip4).network.to_s : vethi_ipv4
     <<~NAT4_RULES
     table ip nat {
       chain prerouting {

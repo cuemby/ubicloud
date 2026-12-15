@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require_relative "../../common/lib/util"
+require_relative "../lib/shared_ipv4_setup"
 require "fileutils"
 require "json"
 
@@ -12,6 +13,9 @@ end
 
 # Host IPs that may be inside a blocked range.
 host_ip_addresses = JSON.parse(ARGV.shift || "[]")
+
+# Only passed if the VMs without a public IPv4 address share the host's.
+shared_ipv4_config = ARGV.shift
 
 # setup blocking unused ip addresses
 NFTABLES_PATH = "/etc/nftables.d/0.conf"
@@ -52,3 +56,9 @@ end
 
 r "systemctl enable nftables"
 r "systemctl start nftables"
+
+if shared_ipv4_config
+  SharedIpv4Setup.new.install(JSON.parse(shared_ipv4_config))
+else
+  SharedIpv4Setup.new.uninstall
+end

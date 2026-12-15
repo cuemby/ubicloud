@@ -1154,6 +1154,14 @@ NFTABLES_CONF
       vs.routes4("10.0.0.2/32", "10.0.0.0/31", nics)
     end
 
+    it "routes the link address when ip4 is nil and the host shares its address" do
+      expect(SharedIpv4Setup).to receive(:enabled?).and_return(true)
+      commands = []
+      expect(vs).to receive(:_run_command).at_least(:once) { |*args| commands << args }
+      vs.routes4(nil, "169.254.0.10/32", nics)
+      expect(commands.select { _1.first(3) == %w[ip route replace] }).to eq [["ip", "route", "replace", "169.254.0.11/32", "dev", "vethotest"]]
+    end
+
     it "skips ip4 route when ip4 is nil" do
       expect(vs).to receive(:_run_command).with("ip", "addr", "replace", "10.0.0.0/32", "dev", "vethotest")
       expect(vs).to receive(:_run_command).with("echo 1 > /proc/sys/net/ipv4/conf/vethotest/proxy_arp")
@@ -1444,6 +1452,20 @@ NFTABLES_CONF
   describe "#generate_nat4_rules" do
     it "returns nil when ip4 is nil" do
       expect(vs.send(:generate_nat4_rules, nil, "10.0.0.1/24", "169.254.0.10/32")).to be_nil
+    end
+
+    it "translates to the link address when ip4 is nil and the host shares its address" do
+      expect(SharedIpv4Setup).to receive(:enabled?).and_return(true)
+      result = vs.send(:generate_nat4_rules, nil, "10.0.0.1/32", "169.254.0.10/32")
+      expect(result).to include("ip daddr 169.254.0.11 dnat to 10.0.0.1\n")
+      expect(result).to include("ip saddr 10.0.0.1 ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } snat to 169.254.0.11\n")
+    end
+
+    it "generates the same rules for a VM with its own ip4 when the host shares its address" do
+      args = ["1.2.3.4/32", "192.168.1.0/24", "169.254.0.10/32"]
+      rules = vs.send(:generate_nat4_rules, *args)
+      allow(SharedIpv4Setup).to receive(:enabled?).and_return(true)
+      expect(vs.send(:generate_nat4_rules, *args)).to eq rules
     end
 
     it "uses nth(1) for non-/32 private_ip" do

@@ -16,7 +16,7 @@ code, with the files named at the end, or marked as guidance.
 | Admin site | The same port and process as the console | See [Admin site](#admin-site) |
 | `respirate`, `monitor` | Nothing: no listening port | Make no inbound rule for them. They connect out, see below |
 | Control-plane database | Your PostgreSQL port | The three processes and your administrators' tools; nothing public |
-| Hosts | SSH (22) and whatever the control plane's firewall rules open for virtual machines | SSH from the control plane's addresses and your operators only |
+| Hosts | SSH (22), whatever the control plane's firewall rules open for virtual machines, and any [forwarded ports](region-bring-up.md#forward-a-port) | SSH from the control plane's addresses and your operators only |
 | Service virtual machines | Per service | See [Service virtual machines](#service-virtual-machines) |
 
 The web process serves any request that reaches it, for any host name, and

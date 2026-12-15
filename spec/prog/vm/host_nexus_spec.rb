@@ -125,6 +125,11 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(described_class.assemble("127.0.0.1").subject.ipv6_disabled).to be false
       expect(described_class.assemble("1.2.3.4", ipv6_disabled: true).subject.ipv6_disabled).to be true
     end
+
+    it "can let VMs share the host's IPv4 address" do
+      expect(described_class.assemble("127.0.0.1").subject.shared_ipv4_enabled).to be false
+      expect(described_class.assemble("1.2.3.4", shared_ipv4_enabled: true).subject.shared_ipv4_enabled).to be true
+    end
   end
 
   def assemble_hetzner_host(**)

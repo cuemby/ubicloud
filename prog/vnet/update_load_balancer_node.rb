@@ -31,7 +31,7 @@ class Prog::Vnet::UpdateLoadBalancerNode < Prog::Base
   end
 
   label def remove_load_balancer
-    vm.vm_host.sshable.cmd("sudo ip netns exec :inhost_name nft --file -", inhost_name:, stdin: generate_nat_rules(vm.ip4_string, vm.private_ipv4.to_s))
+    vm.vm_host.sshable.cmd("sudo ip netns exec :inhost_name nft --file -", inhost_name:, stdin: generate_nat_rules(vm.nat_ipv4, vm.private_ipv4.to_s))
 
     pop "load balancer is removed"
   end
@@ -96,7 +96,7 @@ ip6 daddr #{private_ipv6} tcp dport #{port.src_port} ct state established,relate
       end
     end.join("\n")
 
-    basic_nat_prerouting, basic_nat_postrouting = generate_basic_nat_rules(public_ipv4, private_ipv4)
+    basic_nat_prerouting, basic_nat_postrouting = generate_basic_nat_rules(vm.nat_ipv4, private_ipv4)
 
     <<TEMPLATE
 table ip nat;
@@ -169,22 +169,23 @@ TEMPLATE
     end
   end
 
-  # A VM without a public IPv4 address has nothing to translate to or from, and
-  # nft rejects the whole ruleset if a rule has an empty address.
-  def generate_basic_nat_rules(public_ipv4, private_ipv4)
-    return ["", ""] unless public_ipv4
+  # A VM without a public IPv4 address has nothing to translate to or from, unless
+  # its host shares one, and nft rejects the whole ruleset if a rule has an empty
+  # address.
+  def generate_basic_nat_rules(nat_ipv4, private_ipv4)
+    return ["", ""] unless nat_ipv4
 
     [
-      "    ip daddr #{public_ipv4} dnat to #{private_ipv4}",
+      "    ip daddr #{nat_ipv4} dnat to #{private_ipv4}",
       <<-POSTROUTING.chomp,
-    ip saddr #{private_ipv4} ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } snat to #{public_ipv4}
-    ip saddr #{private_ipv4} ip daddr #{private_ipv4} snat to #{public_ipv4}
+    ip saddr #{private_ipv4} ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } snat to #{nat_ipv4}
+    ip saddr #{private_ipv4} ip daddr #{private_ipv4} snat to #{nat_ipv4}
       POSTROUTING
     ]
   end
 
-  def generate_nat_rules(current_public_ipv4, current_private_ipv4)
-    prerouting, postrouting = generate_basic_nat_rules(current_public_ipv4, current_private_ipv4)
+  def generate_nat_rules(current_nat_ipv4, current_private_ipv4)
+    prerouting, postrouting = generate_basic_nat_rules(current_nat_ipv4, current_private_ipv4)
 
     <<NAT
 table ip nat;
