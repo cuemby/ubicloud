@@ -119,7 +119,7 @@ RSpec.describe Clover, "branding" do
 
       login(user.email)
       visit "#{project.path}/dashboard"
-      expect(page).to have_no_css("a[href='https://git.example.com/cloud/tree/abc12345']")
+      expect(page).to have_no_link(href: "https://git.example.com/cloud/tree/abc12345")
     end
 
     it "is the repository link in the email footer" do
