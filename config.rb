@@ -384,6 +384,11 @@ module Config
   optional :billing_rates_extra_dir, string
   # The issuers of invoices, their VAT rules and bank details
   override :invoice_issuers_file, "config/invoice_issuers.yml", string
+  # Issue and charge the invoices of each closed month (Prog::IssueMonthlyInvoices).
+  # It only runs if STRIPE_SECRET_KEY is set too.
+  override :monthly_invoicing_enabled, false, bool
+  # The USD to EUR exchange rate the monthly invoicing job issues invoices with
+  optional :monthly_invoicing_eur_rate, ->(v) { v && Float(v) }
   override :annual_non_dutch_eu_sales_exceed_threshold, false, bool
   optional :invalid_vat_notification_email, string
   override :invoices_bucket_name, "ubicloud-invoices", string

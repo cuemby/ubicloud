@@ -1,0 +1,100 @@
+# frozen_string_literal: true
+
+# Issues the invoices of each month once it has closed, one per project
+# with billing records in the month, and charges them. It does nothing
+# unless MONTHLY_INVOICING_ENABLED and STRIPE_SECRET_KEY are both set.
+class Prog::IssueMonthlyInvoices < Prog::Base
+  BATCH_SIZE = 100
+
+  # How long after a month ends its invoices are issued, so that the
+  # billing records of its last hours are complete.
+  ISSUE_DELAY = 6 * 60 * 60
+
+  frame_accessor :month, :invoiced_month, :last_invoice_id
+
+  def self.enabled?
+    Config.monthly_invoicing_enabled && !Config.stripe_secret_key.nil?
+  end
+
+  # The last month that closed at least ISSUE_DELAY ago, as "YYYY-MM".
+  def self.closed_month(now)
+    time = now - ISSUE_DELAY
+    Date.new(time.year, time.month).prev_month.strftime("%Y-%m")
+  end
+
+  def begin_time
+    Time.utc(*month.split("-").map!(&:to_i))
+  end
+
+  def end_time
+    next_month = begin_time.to_date.next_month
+    Time.utc(next_month.year, next_month.month)
+  end
+
+  label def wait
+    if self.class.enabled? && (closed_month = self.class.closed_month(Time.now.utc)) != invoiced_month
+      self.month = closed_month
+      self.last_invoice_id = nil
+      hop_issue
+    end
+
+    nap 60 * 60
+  end
+
+  label def issue
+    hop_wait unless self.class.enabled?
+
+    unless (eur_rate = Config.monthly_invoicing_eur_rate)
+      Clog.emit("Monthly invoicing needs MONTHLY_INVOICING_EUR_RATE", {monthly_invoicing_no_eur_rate: {month:}})
+      nap 60 * 60
+    end
+
+    range = Sequel.pg_range(begin_time...end_time)
+    project_ids = BillingRecord
+      .where { Sequel.pg_range(it.span).overlaps(range) }
+      .exclude(project_id: Invoice.where(begin_time:).select(:project_id))
+      .distinct
+      .order(:project_id)
+      .limit(BATCH_SIZE)
+      .select_map(:project_id)
+
+    hop_charge if project_ids.empty?
+
+    # Each run issues the invoices of a batch in one transaction, so a
+    # failed run issues none of them, and a project with an invoice for
+    # the month is never invoiced again.
+    invoices = InvoiceGenerator.new(begin_time, end_time, save_result: true, project_ids:, eur_rate:).run
+    Clog.emit("Issued monthly invoices", {monthly_invoices_issued: {month:, count: invoices.length}})
+
+    # The generator invoices every project with billing records in the
+    # month, so this only guards against looping without progress.
+    hop_charge if invoices.empty?
+
+    nap 0
+  end
+
+  label def charge
+    hop_wait unless self.class.enabled?
+
+    ds = Invoice.where(begin_time:, status: "unpaid").order(:id).limit(BATCH_SIZE)
+    ds = ds.where { it.id > last_invoice_id } if last_invoice_id
+    invoices = ds.all
+
+    if invoices.empty?
+      Clog.emit("Charged monthly invoices", {monthly_invoices_charged: {month:}})
+      self.invoiced_month = month
+      hop_wait
+    end
+
+    # Each invoice is charged once per month's run. Invoice#charge logs
+    # and emails failed charges itself, and records them on the invoice.
+    invoices.each do |invoice|
+      invoice.charge
+    rescue => ex
+      Clog.emit("Could not charge monthly invoice", Util.exception_to_hash(ex, into: {invoice: invoice.ubid}))
+    end
+
+    self.last_invoice_id = invoices.last.id
+    nap 0
+  end
+end
