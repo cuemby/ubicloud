@@ -11,7 +11,23 @@ class BillingRate
   # simplecov:enable
 
   def self.rates
-    @rates ||= Dir["config/billing_rates/*.yml"].flat_map { YAML.load_file(it, permitted_classes: [Time]) }
+    @rates ||= load_rates(rate_files)
+  end
+
+  # The rate files in config/billing_rates/, followed by those in
+  # BILLING_RATES_EXTRA_DIR if it is set.
+  def self.rate_files
+    files = Dir["config/billing_rates/*.yml"]
+    files.concat(Dir[File.join(Config.billing_rates_extra_dir, "*.yml")]) if Config.billing_rates_extra_dir
+    files
+  end
+
+  def self.load_rates(files)
+    rates = files.flat_map { YAML.load_file(it, permitted_classes: [Time]) }
+    duplicate_ids = rates.map { it["id"] }.tally.select { |_, count| count > 1 }.keys
+    fail "duplicate billing rate ids: #{duplicate_ids.join(", ")}" unless duplicate_ids.empty?
+
+    rates
   end
 
   def self.from_resource_properties(resource_type, resource_family, location, byoc = false, active_at = Time.now)

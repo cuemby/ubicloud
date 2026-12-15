@@ -1,0 +1,7 @@
+# Placeholder billing rates for the placeholder location example-loc1,
+# used by the local lab overlay through billing.env. The prices are not
+# real: every unit price is 0.0000010000 USD. Each row needs an id that
+# no other rate uses. docs/operator/billing.md describes the format.
+- { id: 00b7a069-84f6-449f-821e-39ef09c1d95f, resource_type: VmVCpu,    resource_family: standard, location: example-loc1, unit_price: 0.0000010000, billed_by: duration, active_from: 2026-01-01T00:00:00Z, byoc: false }
+- { id: 6ac81b45-31a4-4d8a-9f0c-064c51b23219, resource_type: VmStorage, resource_family: standard, location: example-loc1, unit_price: 0.0000010000, billed_by: duration, active_from: 2026-01-01T00:00:00Z, byoc: false }
+- { id: 688c3676-8765-49e7-a972-8a0b9f696cfa, resource_type: IPAddress, resource_family: IPv4,     location: example-loc1, unit_price: 0.0000010000, billed_by: duration, active_from: 2026-01-01T00:00:00Z, byoc: false }

@@ -379,6 +379,9 @@ module Config
 
   # Billing
   optional :stripe_secret_key, string, clear: true
+  # A directory of additional billing rate files, in the format of those in
+  # config/billing_rates/
+  optional :billing_rates_extra_dir, string
   # The issuers of invoices, their VAT rules and bank details
   override :invoice_issuers_file, "config/invoice_issuers.yml", string
   override :annual_non_dutch_eu_sales_exceed_threshold, false, bool
