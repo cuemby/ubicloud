@@ -4489,6 +4489,43 @@ RSpec.describe CloverAdmin do
     end
   end
 
+  describe "admin action audit log" do
+    def admin_actions
+      DB[:admin_account_authentication_audit_log].where(message: "admin_action").select_map([:account_id, :metadata])
+    end
+
+    before do
+      DB[:admin_account_authentication_audit_log].delete
+    end
+
+    it "records the admin, path and object of each change, but not of page views" do
+      account = create_account(with_project: false)
+      visit "/model/Account/#{account.ubid}"
+      click_link "Suspend"
+      expect(admin_actions).to be_empty
+
+      click_button "Suspend"
+      expect(page).to have_flash_notice("Account suspended")
+      expect(admin_actions).to eq [[
+        DB[:admin_account].where(login: "admin").get(:id),
+        {"ip" => "127.0.0.1", "path" => "/model/Account/#{account.ubid}/suspend", "object" => account.ubid},
+      ]]
+    end
+
+    it "records changes without an object in the path" do
+      visit "/rollouts"
+      click_button "Start Rhizome Rollout"
+      expect(page).to have_flash_notice(/Started rollout strand/)
+      expect(admin_actions.map { it[1] }).to eq [{"ip" => "127.0.0.1", "path" => "/rollouts/start/RolloutRhizome"}]
+    end
+
+    it "does not record theme changes" do
+      within("#theme-switcher") { click_button "Dark" }
+      expect(page.find("html")[:class]).to eq "theme-dark"
+      expect(admin_actions).to be_empty
+    end
+  end
+
   describe "admin authentication audit log" do
     def insert_account_audit_log(account_id: DB[:admin_account].where(login: "admin").get(:id), message: "login", metadata: {"ip" => "127.0.0.1"}, at: Sequel::CURRENT_TIMESTAMP)
       DB[:admin_account_authentication_audit_log].returning(:id).insert(
