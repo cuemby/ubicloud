@@ -98,6 +98,12 @@ module Config
   # Branding. The defaults are the values of the Ubicloud managed service.
   override :product_name, "Ubicloud", string
   override :support_email, "support@ubicloud.com", string
+  override :website_url, "https://www.ubicloud.com", string
+  override :docs_url, "#{Config.website_url}/docs", string
+  override :changelog_url, "#{Config.docs_url}/changelog?ref=console", string
+  override :support_url, "#{Config.docs_url}/about/support", string
+  override :terms_of_service_url, "#{Config.docs_url}/about/terms-of-service", string
+  override :privacy_policy_url, "#{Config.docs_url}/about/privacy-policy", string
   override :database_timeout, 10, int
   override :database_timeout_web, Config.database_timeout, int
   override :database_timeout_respirate, Config.database_timeout, int

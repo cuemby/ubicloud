@@ -60,4 +60,32 @@ RSpec.describe Clover, "branding" do
       expect(Mail::TestMailer.deliveries.last.body.encoded).to include("help@example.com")
     end
   end
+
+  describe "website and documentation links" do
+    before do
+      allow(Config).to receive_messages(
+        website_url: "https://www.example.com",
+        docs_url: "https://docs.example.com",
+        changelog_url: "https://www.example.com/changelog",
+        support_url: "https://www.example.com/support",
+        terms_of_service_url: "https://www.example.com/terms",
+        privacy_policy_url: "https://www.example.com/privacy",
+        managed_service: true,
+      )
+    end
+
+    it "use the configured URLs" do
+      visit "/login"
+      expect(page).to have_link("terms of service", href: "https://www.example.com/terms")
+      expect(page).to have_link("privacy policy", href: "https://www.example.com/privacy")
+
+      login(user.email)
+      visit "#{project.path}/dashboard"
+      expect(page).to have_link(href: "https://docs.example.com/overview?ref=console")
+      expect(page).to have_link(href: "https://www.example.com/changelog")
+      expect(page).to have_link(href: "https://docs.example.com")
+      expect(page).to have_link(href: "https://www.example.com/support")
+      expect(page.html).not_to include("www.ubicloud.com")
+    end
+  end
 end
