@@ -106,6 +106,22 @@ RSpec.describe Clover, "branding" do
     end
   end
 
+  describe "source code link" do
+    before do
+      allow(Config).to receive_messages(source_code_url: "https://git.example.com/cloud", git_commit_hash: "abc12345")
+    end
+
+    it "is shown in the footer and the top bar" do
+      visit "/login"
+      expect(page).to have_link("Source code (abc12345)", href: "https://git.example.com/cloud/tree/abc12345")
+      expect(page).to have_link(href: "https://git.example.com/cloud")
+
+      login(user.email)
+      visit "#{project.path}/dashboard"
+      expect(page).to have_css("a[title='Source code (abc12345)'][href='https://git.example.com/cloud/tree/abc12345']")
+    end
+  end
+
   describe "website and documentation links" do
     before do
       allow(Config).to receive_messages(

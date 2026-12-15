@@ -54,4 +54,26 @@ RSpec.describe Branding do
       expect(described_class.csp_style_sources(css)).to eq(["'sha256-#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(css))}'"])
     end
   end
+
+  describe "source code link" do
+    before do
+      allow(Config).to receive(:source_code_url).and_return("https://git.example.com/cloud")
+    end
+
+    it "points at the running commit when it is known" do
+      allow(Config).to receive(:git_commit_hash).and_return("abc12345")
+      expect(described_class.source_code_commit).to eq("abc12345")
+      expect(described_class.source_code_link).to eq("https://git.example.com/cloud/tree/abc12345")
+      expect(described_class.source_code_label).to eq("Source code (abc12345)")
+    end
+
+    it "points at the repository when the commit is not known" do
+      [nil, "unknown"].each do |commit|
+        allow(Config).to receive(:git_commit_hash).and_return(commit)
+        expect(described_class.source_code_commit).to be_nil
+        expect(described_class.source_code_link).to eq("https://git.example.com/cloud")
+        expect(described_class.source_code_label).to eq("Source code")
+      end
+    end
+  end
 end

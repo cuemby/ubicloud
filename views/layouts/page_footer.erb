@@ -1,7 +1,7 @@
 <%# locals: (offset:) %>
 
 <div class="<%= offset %> flex justify-center space-x-5">
-  <a href="https://github.com/ubicloud/ubicloud" target="_blank" class="text-gray-400 hover:text-gray-500">
+  <a href="<%= Config.source_code_url %>" target="_blank" class="text-gray-400 hover:text-gray-500">
     <span class="sr-only">GitHub</span>
     <%== part("components/icon", name: "github") %>
   </a>
@@ -10,6 +10,10 @@
     <span class="sr-only">Support</span>
     <%== part("components/icon", name: "hero-envelope") %>
   </a>
+</div>
+
+<div class="mt-4 w-full text-center text-xs text-gray-400">
+  <a href="<%= Branding.source_code_link %>" target="_blank" class="hover:text-gray-500"><%= Branding.source_code_label %></a>
 </div>
 
 <% if Config.managed_service %>

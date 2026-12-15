@@ -63,6 +63,22 @@ module Branding
     {primary: primary_hex(600), background: primary_hex(50)}
   end
 
+  # The commit this control plane runs, or nil if it is not known.
+  def self.source_code_commit
+    commit = Config.git_commit_hash
+    commit unless commit.nil? || commit == "unknown"
+  end
+
+  # Link to the source code of the commit this control plane runs, or to
+  # the repository if the commit is not known.
+  def self.source_code_link
+    (commit = source_code_commit) ? "#{Config.source_code_url}/tree/#{commit}" : Config.source_code_url
+  end
+
+  def self.source_code_label
+    (commit = source_code_commit) ? "Source code (#{commit})" : "Source code"
+  end
+
   # Content-Security-Policy sources that allow an inline style element
   # with the given CSS, if any.
   def self.csp_style_sources(css)

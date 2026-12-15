@@ -3919,6 +3919,13 @@ RSpec.describe CloverAdmin do
     visit "/"
     expect(page).to have_content(now.to_s)
     expect(page).to have_content(/commit: abc1234/)
+    expect(page).to have_link("abc1234", href: "https://github.com/ubicloud/ubicloud/commit/abc1234")
+  end
+
+  it "links the commit hash in the footer to SOURCE_CODE_URL" do
+    allow(Config).to receive_messages(git_commit_hash: "abc1234", source_code_url: "https://git.example.com/cloud")
+    visit "/"
+    expect(page).to have_link("abc1234", href: "https://git.example.com/cloud/commit/abc1234")
   end
 
   it "shows footer without the commit hash" do
