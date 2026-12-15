@@ -38,11 +38,27 @@ class Location < Sequel::Model
   end
 
   def self.postgres_locations(visible_gcp_names = nil)
-    where(project_id: nil, name: ["hetzner-fsn1", "leaseweb-wdc02"])
+    where(project_id: nil, name: Config.postgres_location_names)
       .or(provider: "aws", project_id: nil)
       .or(provider: "gcp", project_id: nil, name: visible_gcp_names || [])
       .order(:display_name)
       .all
+  end
+
+  # Shows public locations to every project, or hides them, by setting
+  # their visible flag. Hiding keeps the locations and their resources;
+  # projects that already have resources in a hidden location still see
+  # it. Fails without changing anything unless every name is that of a
+  # public location. Returns the names of the locations it changed.
+  def self.set_public_visibility(names, visible:)
+    ds = where(project_id: nil, name: names)
+    unknown = names - ds.select_map(:name)
+    fail "no public location named #{unknown.join(", ")}" unless unknown.empty?
+
+    ds = ds.exclude(visible:)
+    changed = ds.select_order_map(:name)
+    ds.update(visible:)
+    changed
   end
 
   def visible_or_for_project?(proj_id, visible_location_names)

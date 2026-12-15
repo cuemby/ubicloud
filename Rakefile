@@ -69,6 +69,16 @@ task :prod_up do
   task_runner.call("production", "migrate", "", "0")
 end
 
+desc "Hide public locations from customers, e.g. rake 'hide_locations[production,hetzner-fsn1 hetzner-hel1]'"
+task :hide_locations, [:env, :names] do |_, args|
+  task_runner.call(args.fetch(:env), "set_location_visibility", "false", args.fetch(:names))
+end
+
+desc "Show hidden public locations to customers again, e.g. rake 'show_locations[production,hetzner-fsn1]'"
+task :show_locations, [:env, :names] do |_, args|
+  task_runner.call(args.fetch(:env), "set_location_visibility", "true", args.fetch(:names))
+end
+
 desc "Refresh Sequel caches"
 task :refresh_sequel_caches do
   task_runner.call({"RACK_ENV" => "test", "FORCE_AUTOLOAD" => "1"}, "refresh_sequel_caches")

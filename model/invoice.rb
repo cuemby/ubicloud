@@ -135,7 +135,7 @@ class Invoice < Sequel::Model
       new_content["bank_transfer_info"] = bank_transfer_info(invoice_from, usd_to_eur_rate) if content["bank_transfer_info"]
     elsif old_treatment != new_treatment
       fail ReissueError, "Reissue can't move the invoice from #{old_treatment} to #{new_treatment}"
-    elsif new_treatment == "VAT" && reverse_charge_tax_id?(bi)
+    elsif new_treatment == "VAT" && reverse_charge_tax_id?(bi, invoice_from)
       fail ReissueError, "Tax ID #{billing_info["tax_id"]} is not validated for reverse charge (valid_vat: #{bi.valid_vat.inspect})"
     end
 
@@ -326,7 +326,7 @@ class Invoice < Sequel::Model
       pdf.text "#{data.issuer_city}, #{data.issuer_state} #{data.issuer_postal_code},"
       pdf.text data.issuer_country
       pdf.text "#{data.issuer_in_eu_vat ? "VAT" : "Tax"} ID: #{data.issuer_tax_id}" if data.issuer_tax_id
-      pdf.text "CCI/KVK ID: #{data.issuer_trade_id}" if data.issuer_trade_id
+      pdf.text "#{data.issuer_trade_id_label}: #{data.issuer_trade_id}" if data.issuer_trade_id
     end
 
     # Row 1, Right Column: Invoice name and number
@@ -444,6 +444,11 @@ class Invoice < Sequel::Model
         style(column(1), align: :left)
         style(row(0), align: :left)
       end
+    end
+
+    if data.issuer_footer
+      pdf.move_down 30
+      Array(data.issuer_footer).each { pdf.text it, size: 8 }
     end
 
     pdf.render

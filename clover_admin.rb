@@ -408,6 +408,12 @@ class CloverAdmin < Roda
         if (closer = session[:closer])
           hash["closer"] = closer
         end
+      when :admin_action
+        path = request.path_info
+        hash["path"] = path
+        if (object = path.split("/").find { UBID.to_uuid(it) })
+          hash["object"] = object
+        end
       end
 
       if webauthn_credential_id
@@ -503,6 +509,11 @@ class CloverAdmin < Roda
   OBJECT_ACTIONS = {}
 
   MAX_PAGE_SNOOZE_MINUTES = 2 * 24 * 60
+
+  # POST requests not recorded as admin_action in the admin audit log: the
+  # theme only changes the session, and closing an admin account is
+  # recorded as close_account.
+  NOT_AUDITED_POST_PATHS = %r{\A/(theme/|close-admin-account\z)}
 
   INVOICE_STATUSES = %w[unpaid paid fraud doubtful waiting_transfer below_minimum_threshold].freeze
 
@@ -1757,6 +1768,13 @@ class CloverAdmin < Roda
     rodauth.require_two_factor_setup unless skip_webauthn_requirement
     r.exception_page_assets if Config.development?
     # simplecov:enable
+
+    # Record who requested each change, and its path, which names the
+    # action and the object it changes. Parameters are not recorded, as
+    # they can hold secrets.
+    if r.post? && !NOT_AUDITED_POST_PATHS.match?(r.path_info)
+      rodauth.add_audit_log(rodauth.session_value, :admin_action)
+    end
 
     r.on "model", /([A-Z][a-zA-Z]+)/ do |model_name|
       begin

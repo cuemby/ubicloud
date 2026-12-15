@@ -19,6 +19,9 @@ class InvoiceGenerator
     if @save_result && !@eur_rate
       raise ArgumentError, "eur_rate must be provided when save_result is true"
     end
+    if @save_result && (error = InvoiceRules.issuers_config_error)
+      raise error
+    end
     if @billing_info && @project_ids.length != 1
       raise ArgumentError, "billing_info can only be used when generating an invoice for a single project"
     end
@@ -70,11 +73,8 @@ class InvoiceGenerator
           project_content[:due_date] = (Date.today + 30).to_s
           project_content[:bank_transfer_info] = bank_transfer_info(invoice_from, convert_usd_to_eur)
         end
-        # Invoices are issued by Ubicloud Inc. for non-EU customers without VAT applied.
-        # Invoices are issued by Ubicloud B.V. for EU customers.
-        #   - If the customer has provided a VAT number from the Netherlands, we charge 21% VAT.
-        #   - If the customer has provided a VAT number from another European country that we have validated, we include a reverse charge notice along with 0% VAT.
-        #   - If the customer hasn't provided a VAT number, or the one they provided has not been validated, we charge 21% VAT until non-Dutch EU sales exceed annual threshold, than we charge local VAT.
+        # The issuer and its VAT rule come from INVOICE_ISSUERS_FILE, see
+        # config/invoice_issuers.yml and InvoiceRules#vat_info.
         project_content[:issuer_info] = issuer_info(invoice_from)
         resource_discounts = all_resource_discounts[project.id] || []
         resource_credits = all_resource_credits[project.id] || []

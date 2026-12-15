@@ -1,0 +1,20 @@
+# A neutral placeholder invoice issuer, used by the local lab overlay
+# (demo/docker-compose.lab.yml) through billing.env. It is not a real
+# company and has no tax or bank details: its invoices carry no VAT and
+# no bank transfer instructions. Copy and edit it for a real deployment;
+# docs/operator/billing.md describes every key.
+
+default_issuer: example
+
+issuers:
+  example:
+    info:
+      name: Example Cloud Ltd
+      address: 1 Example Street
+      city: Example City
+      postal_code: "00000"
+      trade_id: EXAMPLE-0000
+      trade_id_label: Registration number
+      footer:
+        - Example Cloud Ltd is a placeholder issuer for testing.
+        - This invoice is not a request for payment.

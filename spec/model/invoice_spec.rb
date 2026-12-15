@@ -291,6 +291,16 @@ RSpec.describe Invoice do
       expect(info[:Creator]).to eq("Example Cloud")
     end
 
+    it "renders the issuer's trade ID with its label, and the issuer's footer" do
+      update_content(issuer_info: {"name" => "Example Cloud Ltd", "trade_id" => "EXAMPLE-0000", "trade_id_label" => "Registration number", "footer" => ["First footer line.", "Second footer line."]})
+      expect(pdf_text).to include("Example Cloud Ltd", "Registration number: EXAMPLE-0000", "First footer line.", "Second footer line.")
+    end
+
+    it "labels the issuer's trade ID CCI/KVK ID by default" do
+      update_content(issuer_info: {"name" => "Ubicloud B.V.", "trade_id" => "88492729"})
+      expect(pdf_text).to include("CCI/KVK ID: 88492729")
+    end
+
     it "renders the discount label for line items with a discount" do
       update_content(
         subtotal: 10.0, cost: 8.0, credit: 0.0, discount: 0.0,

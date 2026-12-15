@@ -120,6 +120,12 @@ RSpec.describe InvoiceGenerator do
     expect { described_class.new(begin_time, end_time, save_result: true).run }.to raise_error(ArgumentError, "eur_rate must be provided when save_result is true")
   end
 
+  it "refuses to save invoices with another brand and the shipped invoice issuers" do
+    allow(Config).to receive(:product_name).and_return("Example Cloud")
+    expect { described_class.new(begin_time, end_time, save_result: true, eur_rate: 1.1) }.to raise_error(RuntimeError, /set INVOICE_ISSUERS_FILE/)
+    expect(described_class.new(begin_time, end_time).run).to eq []
+  end
+
   it "fails if billing_info is provided without a single project" do
     expect {
       described_class.new(begin_time, end_time, project_ids: [p1.id, "other"], billing_info: BillingInfo.new)

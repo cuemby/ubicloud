@@ -1,8 +1,40 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 RSpec.describe BillingRate do
   it "each rate has a unique ID" do
     expect(described_class.rates.map { it["id"] }.size).to eq(described_class.rates.map { it["id"] }.uniq.size)
+  end
+
+  describe ".rate_files" do
+    it "lists the files in config/billing_rates" do
+      expect(described_class.rate_files).to include("config/billing_rates/vm_metal.yml")
+      expect(described_class.rate_files).to all(start_with("config/billing_rates/"))
+    end
+
+    it "adds the files in BILLING_RATES_EXTRA_DIR" do
+      allow(Config).to receive(:billing_rates_extra_dir).and_return("overrides/billing/billing_rates")
+      expect(described_class.rate_files.last).to eq("overrides/billing/billing_rates/example.yml")
+    end
+  end
+
+  describe ".load_rates" do
+    it "loads the rates of the given files" do
+      rates = described_class.load_rates(["overrides/billing/billing_rates/example.yml"])
+      expect(rates.map { it["location"] }.uniq).to eq(["example-loc1"])
+      expect(rates.first["active_from"]).to eq(Time.utc(2026, 1, 1))
+    end
+
+    it "fails if two rates have the same id" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "duplicate.yml")
+        File.write(path, File.read("overrides/billing/billing_rates/example.yml").lines.grep(/\A- /).first)
+        expect {
+          described_class.load_rates(["overrides/billing/billing_rates/example.yml", path])
+        }.to raise_error(RuntimeError, "duplicate billing rate ids: 00b7a069-84f6-449f-821e-39ef09c1d95f")
+      end
+    end
   end
 
   describe "#unit_price_from_resource_properties" do

@@ -96,6 +96,13 @@ SQL
       system "createdb -U postgres -O clover -T clover_test #{database_name}"
     end
   end
+when "set_location_visibility"
+  visible, names = require_args.call(2..2)
+  raise "visible must be true or false" unless %w[true false].include?(visible)
+
+  require_relative "../loader"
+  changed = Location.set_public_visibility(names.split, visible: visible == "true")
+  puts "#{(visible == "true") ? "Shown" : "Hidden"}: #{changed.empty? ? "none, all were already" : changed.join(" ")}"
 when "refresh_sequel_caches"
   require_args.call(0..0)
 

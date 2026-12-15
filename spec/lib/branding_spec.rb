@@ -1,6 +1,23 @@
 # frozen_string_literal: true
 
 RSpec.describe Branding do
+  describe ".custom?" do
+    it "is false with the default brand settings" do
+      expect(described_class.custom?).to be false
+    end
+
+    [
+      [:product_name, "Example Cloud"],
+      [:support_email, "support@example.com"],
+      [:website_url, "https://www.example.com"],
+    ].each do |key, value|
+      it "is true when #{key} is not the default" do
+        allow(Config).to receive(key).and_return(value)
+        expect(described_class.custom?).to be true
+      end
+    end
+  end
+
   describe ".favicon_type" do
     it "is image/x-icon for an .ico file" do
       expect(described_class.favicon_type).to eq("image/x-icon")

@@ -240,6 +240,10 @@ module Config
 
   # Postgres
   optional :postgres_service_project_id, uuid
+  # Names of the bare metal locations, shared by all projects, that offer
+  # PostgreSQL. AWS locations and the GCP locations a project is allowed to
+  # see are added to these.
+  override :postgres_location_names, "hetzner-fsn1,leaseweb-wdc02", array(string)
   override :postgres_boot_disk_size_gib, 16, int
   override :postgres_service_hostname, "postgres.ubicloud.com", string
   override :postgres_service_hostname_v3, "pg.ubicloud.app", string
@@ -299,6 +303,16 @@ module Config
   override :github_ubuntu_2604_x64_gce_image, "projects/ubicloud-images/global/images/github-ubuntu-2604-20261124-0-1", string
   override :postgres_gce_image_gcp_project_id, "ubicloud-images", string
 
+  # Rollouts
+  # Locations whose hosts boot image and rhizome rollouts update, in the
+  # order boot image rollouts update them. Defaults to github-runners,
+  # hetzner-fsn1, hetzner-hel1 and leaseweb-wdc02.
+  override :rollout_stage_location_ids, "6b9ef786-b842-8420-8c65-c25e3d4bdf3d,caa7a807-36c5-8420-a75c-f906839dad71,1f214853-0bc4-8020-b910-dffb867ef44f,e0865080-9a3d-8020-a812-f5817c7afe7f", array(uuid)
+  # Locations from each of which a rhizome rollout first updates one host
+  # and tests it with a new VM. Defaults to hetzner-fsn1 and
+  # leaseweb-wdc02.
+  override :rollout_rhizome_initial_location_ids, "caa7a807-36c5-8420-a75c-f906839dad71,e0865080-9a3d-8020-a812-f5817c7afe7f", array(uuid)
+
   # Allocator
   override :allocator_target_host_utilization, 0.72, float
   override :allocator_target_premium_host_utilization, 0.85, float
@@ -357,12 +371,24 @@ module Config
 
   # Kubernetes
   optional :kubernetes_service_project_id, uuid
+  # Names of the locations that offer Kubernetes clusters.
+  override :kubernetes_location_names, "hetzner-fsn1,leaseweb-wdc02", array(string)
   optional :kubernetes_service_hostname, string
   override :kubernetes_service_hostname_v2, Config.kubernetes_service_hostname, string
   override :kubernetes_hostname_version_default, 2, int
 
   # Billing
   optional :stripe_secret_key, string, clear: true
+  # A directory of additional billing rate files, in the format of those in
+  # config/billing_rates/
+  optional :billing_rates_extra_dir, string
+  # The issuers of invoices, their VAT rules and bank details
+  override :invoice_issuers_file, "config/invoice_issuers.yml", string
+  # Issue and charge the invoices of each closed month (Prog::IssueMonthlyInvoices).
+  # It only runs if STRIPE_SECRET_KEY is set too.
+  override :monthly_invoicing_enabled, false, bool
+  # The USD to EUR exchange rate the monthly invoicing job issues invoices with
+  optional :monthly_invoicing_eur_rate, ->(v) { v && Float(v) }
   override :annual_non_dutch_eu_sales_exceed_threshold, false, bool
   optional :invalid_vat_notification_email, string
   override :invoices_bucket_name, "ubicloud-invoices", string

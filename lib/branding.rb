@@ -20,6 +20,18 @@ module Branding
   # which cannot use the console's CSS variables.
   DEFAULT_EMAIL_COLORS = {primary: "#ea580c", background: "#fef4ea"}.freeze
 
+  # The defaults in config.rb of the settings that identify the brand.
+  DEFAULT_BRAND = {
+    product_name: "Ubicloud",
+    support_email: "support@ubicloud.com",
+    website_url: "https://www.ubicloud.com",
+  }.freeze
+
+  # Whether any setting that identifies the brand differs from its default.
+  def self.custom?
+    DEFAULT_BRAND.any? { |key, value| Config.public_send(key) != value }
+  end
+
   def self.favicon_type
     ext = File.extname(Config.favicon_path).downcase
     FAVICON_TYPES.fetch(ext) { Rack::Mime.mime_type(ext) }

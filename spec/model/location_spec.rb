@@ -63,6 +63,27 @@ RSpec.describe Location do
     expect(p2_loc.provider_dispatcher_group_name).to eq("metal")
   end
 
+  describe ".set_public_visibility" do
+    it "hides and shows public locations, returning the names it changed" do
+      p1_loc
+      expect(described_class.set_public_visibility(%w[hetzner-fsn1 hetzner-hel1], visible: false)).to eq ["hetzner-fsn1"]
+      expect(described_class[name: "hetzner-fsn1"].visible).to be false
+      expect(described_class.visible_or_for_project(p1_id, []).select_order_map(:name)).to eq ["l1", "leaseweb-wdc02"]
+
+      expect(described_class.set_public_visibility(%w[hetzner-fsn1], visible: true)).to eq ["hetzner-fsn1"]
+      expect(described_class.set_public_visibility(%w[hetzner-fsn1], visible: true)).to eq []
+      expect(described_class.visible_or_for_project(p1_id, []).select_order_map(:name)).to eq ["hetzner-fsn1", "l1", "leaseweb-wdc02"]
+    end
+
+    it "fails without changing anything if a name is not that of a public location" do
+      p1_loc
+      expect {
+        described_class.set_public_visibility(%w[hetzner-fsn1 l1 no-such-location], visible: false)
+      }.to raise_error(RuntimeError, "no public location named l1, no-such-location")
+      expect(described_class[name: "hetzner-fsn1"].visible).to be true
+    end
+  end
+
   describe ".postgres_locations" do
     it "without arg returns metal and AWS public locations but no GCP" do
       names = described_class.postgres_locations.map(&:name)
@@ -108,6 +129,13 @@ RSpec.describe Location do
       locations = described_class.postgres_locations
       expect(locations.count { it.name == "hetzner-fsn1" }).to eq(1)
       expect(locations.find { it.name == "hetzner-fsn1" }.project_id).to be_nil
+    end
+
+    it "includes the metal locations named by POSTGRES_LOCATION_NAMES" do
+      allow(Config).to receive(:postgres_location_names).and_return(["hetzner-hel1"])
+      names = described_class.postgres_locations.map(&:name)
+      expect(names).to include("hetzner-hel1", "us-east-1", "us-west-2")
+      expect(names).not_to include("hetzner-fsn1", "leaseweb-wdc02")
     end
 
     it "includes AWS public locations regardless of array (bypass preserved)" do

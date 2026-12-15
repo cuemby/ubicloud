@@ -21,11 +21,16 @@ together with the overlay `demo/docker-compose.lab.yml`. The overlay:
 - applies the placeholder brand in `overrides/brand/`: it loads
   `brand.env` and serves the directory at `/brand` (see
   [Branding](branding.md));
+- applies the placeholder invoice issuer and billing rates in
+  `overrides/billing/`: it loads `billing.env`, which points
+  `INVOICE_ISSUERS_FILE` and `BILLING_RATES_EXTRA_DIR` at them (see
+  [Billing](billing.md));
 - sets `BASE_URL` to the lab console, so links in emails work, and
   `GIT_COMMIT_HASH` from `LAB_GIT_COMMIT_HASH`, for the source code link.
 
 Billing is off: the control plane enables Stripe billing only when
-`STRIPE_SECRET_KEY` is set, and `demo/generate_env` does not set it.
+`STRIPE_SECRET_KEY` is set, and `demo/generate_env` does not set it. So
+the monthly invoicing job does not run, and nothing is ever charged.
 
 ## Requirements
 
@@ -96,6 +101,14 @@ bar links to the source code.
 
 The project's Billing page says "Billing is not enabled. Set
 STRIPE_SECRET_KEY to enable billing."
+
+Check that the placeholder invoice issuer is loaded:
+
+```sh
+docker compose exec app ruby -e 'require "./loader"; puts InvoiceRules.issuer_info(InvoiceRules.issuers["default_issuer"])[:name]'
+```
+
+This prints `Example Cloud Ltd`.
 
 Check that the example override is loaded:
 
