@@ -127,7 +127,7 @@ end
 #  billing_info_pkey          | PRIMARY KEY btree (id)
 #  billing_info_stripe_id_key | UNIQUE btree (stripe_id)
 # Check constraints:
-#  valid_invoice_from | (invoice_from = ANY (ARRAY['inc'::text, 'bv'::text]))
+#  valid_invoice_from | (invoice_from ~ '^[a-z0-9_]{1,32}$'::text)
 # Referenced By:
 #  payment_method | payment_method_billing_info_id_fkey | (billing_info_id) REFERENCES billing_info(id)
 #  project        | project_billing_info_id_fkey        | (billing_info_id) REFERENCES billing_info(id)

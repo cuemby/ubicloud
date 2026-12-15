@@ -379,6 +379,8 @@ module Config
 
   # Billing
   optional :stripe_secret_key, string, clear: true
+  # The issuers of invoices, their VAT rules and bank details
+  override :invoice_issuers_file, "config/invoice_issuers.yml", string
   override :annual_non_dutch_eu_sales_exceed_threshold, false, bool
   optional :invalid_vat_notification_email, string
   override :invoices_bucket_name, "ubicloud-invoices", string
