@@ -698,6 +698,42 @@ RSpec.describe PostgresResource do
         expect(place_new_standby).to eq(hosts[1].id)
       end
 
+      it "does not reuse the host of an unavailable server if there is a single data center" do
+        hosts = Array.new(2) { create_postgres_host(it) }
+        vm1.update(vm_host_id: hosts[0].id)
+        expect(place_new_standby).to eq(hosts[1].id)
+        PostgresServer.first(is_representative: false).incr_recycle_unavailable_server
+
+        # Make the allocator prefer the host of the unavailable server.
+        free_host = create_postgres_host(2)
+        free_host.update(score_offset: 10)
+        expect(place_new_standby).to eq(free_host.id)
+      end
+
+      it "does not reuse the host of an unavailable server that is being destroyed" do
+        hosts = Array.new(2) { create_postgres_host(it) }
+        vm1.update(vm_host_id: hosts[0].id)
+        expect(place_new_standby).to eq(hosts[1].id)
+        standby = PostgresServer.first(is_representative: false)
+        standby.incr_recycle_unavailable_server
+        standby.incr_destroy
+
+        free_host = create_postgres_host(2)
+        free_host.update(score_offset: 10)
+        expect(place_new_standby).to eq(free_host.id)
+      end
+
+      it "does not reuse the host of an unavailable server with no data center if there are multiple data centers" do
+        hosts = Array.new(2) { create_postgres_host(it) }
+        vm1.update(vm_host_id: hosts[0].id)
+        expect(place_new_standby).to eq(hosts[1].id)
+        PostgresServer.first(is_representative: false).incr_recycle_unavailable_server
+
+        free_hosts = ["dc1", "dc2"].each_with_index.map { |data_center, index| create_postgres_host(index + 2, data_center:) }
+        free_hosts.each { it.update(score_offset: 10) }
+        expect(free_hosts.map(&:id)).to include(place_new_standby)
+      end
+
       it "places the standby in another data center if there are multiple" do
         hosts = ["dc1", "dc1", "dc2"].each_with_index.map { |data_center, index| create_postgres_host(index, data_center:) }
         vm1.update(vm_host_id: hosts[0].id)
