@@ -14,6 +14,13 @@ class Prog::IssueMonthlyInvoices < Prog::Base
 
   frame_accessor :month, :invoiced_month, :last_invoice_id
 
+  # Invoice#charge commits an invoice's status as soon as Stripe takes
+  # the payment, as it does from the admin site, so a run that fails
+  # afterwards cannot roll it back and charge the invoice again.
+  def transaction_around_run?
+    false
+  end
+
   def self.enabled?
     Config.monthly_invoicing_enabled && !Config.stripe_secret_key.nil?
   end

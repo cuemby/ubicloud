@@ -282,6 +282,18 @@ RSpec.describe Prog::IssueMonthlyInvoices do
       expect(prog.invoiced_month).to eq "2026-11"
     end
 
+    it "keeps the status of a charged invoice if the run fails afterwards" do
+      enable
+      invoice = create_invoice(project)
+      prog.strand.label = "charge"
+
+      expect { prog.run { raise "run failed" } }.to raise_error(RuntimeError, "run failed")
+      expect(invoice.reload.status).to eq "below_minimum_threshold"
+
+      prog.last_invoice_id = nil
+      expect { prog.charge }.to hop("wait")
+    end
+
     it "charges one invoice per run, in id order" do
       enable
       first, second = Array.new(2) { create_invoice(project) }.sort_by(&:id)
