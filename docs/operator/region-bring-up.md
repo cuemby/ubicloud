@@ -170,9 +170,12 @@ host = VmHost["<host ubid>"]
 host.enable_shared_ipv4
 ```
 
-Virtual machines created from then on can use it. One that is already on
-the host can only after the next reboot of the host, which sets up its
-network again.
+This starts a `SetupNftables` strand, which installs the firewall rules on
+the host and then marks the host as sharing its address. Wait until
+`host.reload.shared_ipv4_enabled` is `true`. Virtual machines created after
+that can use the address. One that was set up before can only after the
+next reboot of the host, which sets up its network again. Sharing cannot
+be turned off again.
 
 What the host enforces on the shared address:
 
@@ -183,8 +186,10 @@ What the host enforces on the shared address:
   `SHARED_IPV4_MAX_CONNECTIONS_PER_VM` (default 2048) connections open;
   new ones above that are dropped. The count starts again from zero when
   the host reloads its firewall, which happens when a virtual machine is
-  deleted, or created with a public IPv4 address. After changing the
-  setting, run `setup_nftables` on each host that has this turned on.
+  deleted, or created with a public IPv4 address. A change to the setting
+  takes effect only after you restart the control-plane processes with the
+  new value and then run `host.setup_nftables` again for each host that
+  shares its address.
 - **No inbound connections**, from outside or from other virtual machines
   on the host, except to forwarded ports.
 
@@ -193,14 +198,11 @@ address, such as an allow list: it then also trusts every virtual machine
 that shares the address. Abuse reports for the address can be about any of
 them.
 
-`host.disable_shared_ipv4` turns it off again. It refuses to while the host
-has virtual machines without a public IPv4 address.
-
 ### Forward a port
 
-To make a service reachable over IPv4, forward a port of the host to a
-virtual machine on it that has no public IPv4 address. No ports are
-forwarded by default.
+To make a service reachable over IPv4, forward a port of the host to the
+same port of a virtual machine on it that has no public IPv4 address. The
+host must already share its address. No ports are forwarded by default.
 
 ```ruby
 host.add_port_forward(vm: Vm["<vm ubid>"], protocol: "tcp", host_port: 5432)
@@ -208,10 +210,10 @@ host.add_port_forward(vm: Vm["<vm ubid>"], protocol: "udp", host_port: 53)
 host.remove_port_forward(protocol: "udp", host_port: 53)
 ```
 
-Pass `vm_port:` if the service listens on another port. The virtual
-machine sees the client's address, and its own firewall rules still apply,
-so they must allow the port. A virtual machine that shares the host's
-address can use the forwarded port too, and appears with that address.
+The virtual machine sees the client's address, and its own firewall rules
+still apply, so they must allow the port. A virtual machine that shares
+the host's address can use the forwarded port too, and appears with that
+address.
 Deleting the virtual machine removes its forwards.
 
 TCP port 22 cannot be forwarded, as the control plane needs it. Do not

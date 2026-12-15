@@ -24,13 +24,12 @@ end
 #  protocol   | text    |
 #  host_port  | integer |
 #  vm_id      | uuid    | NOT NULL
-#  vm_port    | integer | NOT NULL
 # Indexes:
 #  vm_host_port_forward_pkey        | PRIMARY KEY btree (vm_host_id, protocol, host_port)
 #  vm_host_port_forward_vm_id_index | btree (vm_id)
 # Check constraints:
+#  host_port_in_range     | (host_port >= 1 AND host_port <= 65535)
 #  host_ssh_not_forwarded | (protocol <> 'tcp'::text OR host_port <> 22)
-#  ports_in_range         | (host_port >= 1 AND host_port <= 65535 AND vm_port >= 1 AND vm_port <= 65535)
 #  protocol_tcp_or_udp    | (protocol = ANY (ARRAY['tcp'::text, 'udp'::text]))
 # Foreign key constraints:
 #  vm_host_port_forward_vm_host_id_fkey | (vm_host_id) REFERENCES vm_host(id)

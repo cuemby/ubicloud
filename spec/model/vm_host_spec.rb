@@ -487,37 +487,32 @@ RSpec.describe VmHost do
       claim("128.0.0.1/32")
 
       expect { vm_host.enable_shared_ipv4 }.to change { setup_nftables_strands.count }.by(1)
-      expect(vm_host.reload.shared_ipv4_enabled).to be true
-    end
-
-    it "can only be disabled without VMs that use it" do
-      vm_host.update(shared_ipv4_enabled: true)
-      vm
-      expect { vm_host.disable_shared_ipv4 }.to raise_error(RuntimeError, "Host has VMs without a public IPv4 address")
-      expect(vm_host.reload.shared_ipv4_enabled).to be true
-
-      AssignedVmAddress.create(dst_vm_id: vm.id, ip: "128.0.0.3/32")
-      expect { vm_host.disable_shared_ipv4 }.to change { setup_nftables_strands.count }.by(1)
       expect(vm_host.reload.shared_ipv4_enabled).to be false
+
+      strand = setup_nftables_strands.first
+      sn = Prog::SetupNftables.new(strand)
+      expect(sn.sshable).to receive(:_cmd)
+      expect { sn.start }.to exit({"msg" => "nftables was setup"})
+      expect(vm_host.reload.shared_ipv4_enabled).to be true
     end
 
     it "can forward ports to a VM" do
       vm_host.update(shared_ipv4_enabled: true)
       expect { vm_host.add_port_forward(vm:, protocol: "tcp", host_port: 5432) }.to change { setup_nftables_strands.count }.by(1)
-      expect(vm_host.port_forwards.map(&:values)).to eq [{vm_host_id: vm_host.id, protocol: "tcp", host_port: 5432, vm_id: vm.id, vm_port: 5432}]
+      expect(vm_host.port_forwards.map(&:values)).to eq [{vm_host_id: vm_host.id, protocol: "tcp", host_port: 5432, vm_id: vm.id}]
 
       expect { vm_host.remove_port_forward(protocol: "tcp", host_port: 5432) }.to change { setup_nftables_strands.count }.by(1)
       expect(vm_host.port_forwards_dataset).to be_empty
     end
 
     it "only forwards ports to a VM on the host that uses the shared address" do
-      forward = VmHostPortForward.new(vm_host_id: vm_host.id, vm_id: create_vm.id, protocol: "tcp", host_port: 53, vm_port: 53)
+      forward = VmHostPortForward.new(vm_host_id: vm_host.id, vm_id: create_vm.id, protocol: "tcp", host_port: 53)
       expect(forward).not_to be_valid
       expect(forward.errors).to eq(vm_host_id: ["does not share its IPv4 address"], vm_id: ["is not on the host"])
 
       vm_host.update(shared_ipv4_enabled: true)
       AssignedVmAddress.create(dst_vm_id: vm.id, ip: "128.0.0.3/32")
-      forward = VmHostPortForward.new(vm_host_id: vm_host.id, vm_id: vm.id, protocol: "tcp", host_port: 53, vm_port: 53)
+      forward = VmHostPortForward.new(vm_host_id: vm_host.id, vm_id: vm.id, protocol: "tcp", host_port: 53)
       expect(forward).not_to be_valid
       expect(forward.errors).to eq(vm_id: ["has its own public IPv4 address"])
     end

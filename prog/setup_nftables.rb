@@ -2,6 +2,7 @@
 
 class Prog::SetupNftables < Prog::Base
   subject_is :sshable, :vm_host
+  frame_reader :enable_shared_ipv4
 
   # The blocked set holds the IPv4s a VM may take, dropping traffic to each
   # until one does. A subnet the host claims is never blocked. Some providers
@@ -21,8 +22,10 @@ class Prog::SetupNftables < Prog::Base
       .order(:ip)
       .select_map { host(:ip) }
     args = [additional_subnets.map { it.cidr.to_s }.to_json, host_ips.to_json]
-    args << shared_ipv4_config.to_json if vm_host.shared_ipv4_enabled
+    share_ipv4 = vm_host.shared_ipv4_enabled || enable_shared_ipv4
+    args << shared_ipv4_config.to_json if share_ipv4
     sshable.cmd("sudo host/bin/setup-nftables.rb :shelljoin_args", shelljoin_args: args)
+    vm_host.update(shared_ipv4_enabled: true) if share_ipv4
 
     pop "nftables was setup"
   end
@@ -36,7 +39,6 @@ class Prog::SetupNftables < Prog::Base
           protocol: forward.protocol,
           host_port: forward.host_port,
           vm_address: forward.vm.link_ipv4.to_s,
-          vm_port: forward.vm_port,
         }
       end,
     }

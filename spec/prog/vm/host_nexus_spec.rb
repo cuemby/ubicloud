@@ -126,9 +126,17 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(described_class.assemble("1.2.3.4", ipv6_disabled: true).subject.ipv6_disabled).to be true
     end
 
-    it "can let VMs share the host's IPv4 address" do
-      expect(described_class.assemble("127.0.0.1").subject.shared_ipv4_enabled).to be false
-      expect(described_class.assemble("1.2.3.4", shared_ipv4_enabled: true).subject.shared_ipv4_enabled).to be true
+    it "lets VMs share the host's IPv4 address once prep has installed the rules, if asked to" do
+      {"127.0.0.1" => {}, "1.2.3.4" => {shared_ipv4_enabled: true}}.each do |ip, options|
+        st = described_class.assemble(ip, **options)
+        expect { described_class.new(st).prep }.to hop("wait_prep")
+        expect(st.subject.reload.shared_ipv4_enabled).to be false
+
+        sn = Prog::SetupNftables.new(Strand.first(parent_id: st.id, prog: "SetupNftables"))
+        expect(sn.sshable).to receive(:_cmd)
+        expect { sn.start }.to exit({"msg" => "nftables was setup"})
+        expect(st.subject.reload.shared_ipv4_enabled).to be(options.any?)
+      end
     end
   end
 

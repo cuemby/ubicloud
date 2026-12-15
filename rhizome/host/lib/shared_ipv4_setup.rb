@@ -28,18 +28,11 @@ class SharedIpv4Setup
     r "systemctl reload nftables"
   end
 
-  def uninstall
-    return unless self.class.enabled?
-
-    rm_if_exists(NFTABLES_PATH)
-    r "systemctl reload nftables"
-  end
-
   def generate_ruleset(config)
     address = config.fetch("address")
     port_forwards = config.fetch("port_forwards").map do |forward|
-      protocol, host_port, vm_address, vm_port = forward.fetch_values("protocol", "host_port", "vm_address", "vm_port")
-      "    ip daddr #{address} #{protocol} dport #{host_port} dnat to #{vm_address}:#{vm_port}\n"
+      protocol, host_port, vm_address = forward.fetch_values("protocol", "host_port", "vm_address")
+      "    ip daddr #{address} #{protocol} dport #{host_port} dnat to #{vm_address}\n"
     end.join
 
     <<~NFTABLES_CONF

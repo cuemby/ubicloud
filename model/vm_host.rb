@@ -270,8 +270,8 @@ class VmHost < Sequel::Model
     setup_nftables unless allocation_state == "unprepared"
   end
 
-  def setup_nftables
-    Strand.create(prog: "SetupNftables", label: "start", stack: [{subject_id: id}])
+  def setup_nftables(**frame)
+    Strand.create(prog: "SetupNftables", label: "start", stack: [{subject_id: id, **frame}])
   end
 
   # The host's own address that its VMs without one share. Prefer the one the
@@ -287,37 +287,22 @@ class VmHost < Sequel::Model
   # Operational Functions
 
   # Let VMs on the host without a public IPv4 address reach IPv4 destinations
-  # from the host's. A VM that is already on the host only starts to after the
-  # host reboots, which sets up the VM's network again.
+  # from the host's. SetupNftables sets shared_ipv4_enabled once the host has the
+  # rules for it. A VM that was set up before that only starts to after the host
+  # reboots, which sets up the VM's network again.
   def enable_shared_ipv4
     fail "Host is still being prepared" if allocation_state == "unprepared"
     fail "Host has no IPv4 address to share" unless shared_ipv4_address
 
-    DB.transaction do
-      update(shared_ipv4_enabled: true)
-      setup_nftables
-    end
+    setup_nftables(enable_shared_ipv4: true)
   end
 
-  # The rules on the host also keep the link addresses of these VMs private, so
-  # they have to stay for as long as such a VM is there.
-  def disable_shared_ipv4
-    unless vms_dataset.exclude(id: AssignedVmAddress.select(:dst_vm_id)).empty?
-      fail "Host has VMs without a public IPv4 address"
-    end
-
+  # Forward a port of the host's shared IPv4 address to the same port of a VM on
+  # the host that has no public IPv4 address. The VM sees the client's address,
+  # and its firewall still applies.
+  def add_port_forward(vm:, protocol:, host_port:)
     DB.transaction do
-      update(shared_ipv4_enabled: false)
-      setup_nftables
-    end
-  end
-
-  # Forward a port of the host's shared IPv4 address to a VM on the host that has
-  # no public IPv4 address. The VM sees the client's address, and its firewall
-  # still applies.
-  def add_port_forward(vm:, protocol:, host_port:, vm_port: host_port)
-    DB.transaction do
-      VmHostPortForward.create(vm_host_id: id, protocol:, host_port:, vm_id: vm.id, vm_port:)
+      VmHostPortForward.create(vm_host_id: id, protocol:, host_port:, vm_id: vm.id)
       setup_nftables
     end
   end

@@ -32,21 +32,6 @@ RSpec.describe SharedIpv4Setup do
     end
   end
 
-  describe "#uninstall" do
-    it "removes the rules" do
-      expect(described_class).to receive(:enabled?).and_return(true)
-      expect(setup).to receive(:rm_if_exists).with(path)
-      expect(setup).to receive(:_run_command).with("systemctl reload nftables")
-      setup.uninstall
-    end
-
-    it "does nothing if the rules aren't there" do
-      expect(described_class).to receive(:enabled?).and_return(false)
-      expect(setup).not_to receive(:_run_command)
-      setup.uninstall
-    end
-  end
-
   describe "#generate_ruleset" do
     it "forwards no ports by default" do
       expect(setup.generate_ruleset(config)).to eq(<<~NFTABLES_CONF)
@@ -86,14 +71,14 @@ RSpec.describe SharedIpv4Setup do
 
     it "forwards the given ports" do
       config["port_forwards"] = [
-        {"protocol" => "tcp", "host_port" => 5432, "vm_address" => "169.254.0.11", "vm_port" => 5433},
-        {"protocol" => "udp", "host_port" => 53, "vm_address" => "169.254.0.13", "vm_port" => 53},
+        {"protocol" => "tcp", "host_port" => 5432, "vm_address" => "169.254.0.11"},
+        {"protocol" => "udp", "host_port" => 53, "vm_address" => "169.254.0.13"},
       ]
       expect(setup.generate_ruleset(config)).to include(<<-PREROUTING)
   chain prerouting {
     type nat hook prerouting priority dstnat; policy accept;
-    ip daddr 203.0.113.10 tcp dport 5432 dnat to 169.254.0.11:5433
-    ip daddr 203.0.113.10 udp dport 53 dnat to 169.254.0.13:53
+    ip daddr 203.0.113.10 tcp dport 5432 dnat to 169.254.0.11
+    ip daddr 203.0.113.10 udp dport 53 dnat to 169.254.0.13
   }
       PREROUTING
     end

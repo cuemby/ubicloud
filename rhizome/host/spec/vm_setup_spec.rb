@@ -1162,6 +1162,14 @@ NFTABLES_CONF
       expect(commands.select { _1.first(3) == %w[ip route replace] }).to eq [["ip", "route", "replace", "169.254.0.11/32", "dev", "vethotest"]]
     end
 
+    it "adds no route to the VM when ip4 is nil and the host has no rules to share its address yet" do
+      expect(File).to receive(:exist?).with("/etc/nftables.d/shared_ipv4.conf").and_return(false)
+      commands = []
+      expect(vs).to receive(:_run_command).at_least(:once) { |*args| commands << args }
+      vs.routes4(nil, "169.254.0.10/32", nics)
+      expect(commands.select { _1.first(3) == %w[ip route replace] }).to be_empty
+    end
+
     it "skips ip4 route when ip4 is nil" do
       expect(vs).to receive(:_run_command).with("ip", "addr", "replace", "10.0.0.0/32", "dev", "vethotest")
       expect(vs).to receive(:_run_command).with("echo 1 > /proc/sys/net/ipv4/conf/vethotest/proxy_arp")
@@ -1452,6 +1460,11 @@ NFTABLES_CONF
   describe "#generate_nat4_rules" do
     it "returns nil when ip4 is nil" do
       expect(vs.send(:generate_nat4_rules, nil, "10.0.0.1/24", "169.254.0.10/32")).to be_nil
+    end
+
+    it "returns nil when ip4 is nil and the host has no rules to share its address yet" do
+      expect(File).to receive(:exist?).with("/etc/nftables.d/shared_ipv4.conf").and_return(false)
+      expect(vs.send(:generate_nat4_rules, nil, "10.0.0.1/32", "169.254.0.10/32")).to be_nil
     end
 
     it "translates to the link address when ip4 is nil and the host shares its address" do

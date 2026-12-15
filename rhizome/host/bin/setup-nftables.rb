@@ -59,6 +59,4 @@ r "systemctl start nftables"
 
 if shared_ipv4_config
   SharedIpv4Setup.new.install(JSON.parse(shared_ipv4_config))
-else
-  SharedIpv4Setup.new.uninstall
 end

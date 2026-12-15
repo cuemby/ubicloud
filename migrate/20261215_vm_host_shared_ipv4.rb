@@ -11,12 +11,11 @@ Sequel.migration do
       column :protocol, :text, null: false
       column :host_port, :integer, null: false
       foreign_key :vm_id, :vm, type: :uuid, null: false, index: true
-      column :vm_port, :integer, null: false
 
       primary_key [:vm_host_id, :protocol, :host_port]
 
       constraint(:protocol_tcp_or_udp, protocol: %w[tcp udp])
-      constraint(:ports_in_range, host_port: 1..65535, vm_port: 1..65535)
+      constraint(:host_port_in_range, host_port: 1..65535)
       # Forwarding the SSH port would lock the control plane out of the host.
       constraint(:host_ssh_not_forwarded) { ~((protocol =~ "tcp") & (host_port =~ 22)) }
     end

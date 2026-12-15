@@ -1790,7 +1790,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     it "stops forwarding host ports to the VM before it deletes the VM" do
       vm_host.update(shared_ipv4_enabled: true)
       vm.update(local_vetho_ip: "169.254.0.10")
-      VmHostPortForward.create(vm_host_id: vm_host.id, vm_id: vm.id, protocol: "tcp", host_port: 53, vm_port: 53)
+      VmHostPortForward.create(vm_host_id: vm_host.id, vm_id: vm.id, protocol: "tcp", host_port: 53)
       expect(sshable).not_to receive(:_cmd)
 
       expect { nx.destroy }.to nap(0)

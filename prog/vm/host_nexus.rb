@@ -2,7 +2,7 @@
 
 class Prog::Vm::HostNexus < Prog::Base
   subject_is :sshable, :vm_host
-  frame_reader :vhost_block_backend_version, :default_boot_images, :install_os, :custom_kernel_version
+  frame_reader :vhost_block_backend_version, :default_boot_images, :install_os, :custom_kernel_version, :enable_shared_ipv4
   frame_accessor :accepting_before_patch, :hardware_reset_after_reboot
 
   # Kernels from https://github.com/ubicloud/ubuntu-kernel-build, with the
@@ -18,7 +18,7 @@ class Prog::Vm::HostNexus < Prog::Base
       end
 
       Sshable.create_with_id(id, host: sshable_hostname)
-      vmh = VmHost.create_with_id(id, location_id:, family:, net6:, ndp_needed:, ipv6_disabled:, shared_ipv4_enabled:)
+      vmh = VmHost.create_with_id(id, location_id:, family:, net6:, ndp_needed:, ipv6_disabled:)
 
       if provider_name
         HostProvider.create do |hp|
@@ -44,6 +44,7 @@ class Prog::Vm::HostNexus < Prog::Base
 
       frame = {"vhost_block_backend_version" => vhost_block_backend_version, "default_boot_images" => default_boot_images, "install_os" => install_os}
       frame["custom_kernel_version"] = custom_kernel_version if custom_kernel_version
+      frame["enable_shared_ipv4"] = true if shared_ipv4_enabled
       Strand.create_with_id(vmh, prog: "Vm::HostNexus", label: "start", stack: [frame])
     end
   end
@@ -116,7 +117,7 @@ class Prog::Vm::HostNexus < Prog::Base
     bud Prog::SetupSysstat
     bud Prog::SetupStorageTrim
     bud Prog::SetupLogLimits
-    bud Prog::SetupNftables
+    bud Prog::SetupNftables, {"enable_shared_ipv4" => enable_shared_ipv4}
     bud Prog::SetupNdpProxy if vm_host.ndp_needed
     bud Prog::SetupNodeExporter
     bud Prog::SetupCsumGuard, {"enable" => true}
