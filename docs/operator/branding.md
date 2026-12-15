@@ -19,7 +19,7 @@ like Ubicloud.
 | `SUPPORT_URL` | `$DOCS_URL/about/support` | The support tile on the dashboard |
 | `TERMS_OF_SERVICE_URL` | `$DOCS_URL/about/terms-of-service` | The terms of service notice on the sign-in pages |
 | `PRIVACY_POLICY_URL` | `$DOCS_URL/about/privacy-policy` | The privacy policy notice on the sign-in pages |
-| `SOURCE_CODE_URL` | `https://github.com/ubicloud/ubicloud` | The source code links of the console and the admin site |
+| `SOURCE_CODE_URL` | `https://github.com/ubicloud/ubicloud` | The source code links of the console, the admin site and emails |
 | `SHOW_SOURCE_CODE_LINK` | `false` | Whether the console links the running commit's source code |
 | `LOGO_PATH` | `/logo-primary.png` | The logo on light backgrounds: sign-in pages, the mobile top bar, emails and invoice PDFs |
 | `LOGO_WHITE_PATH` | `/logo-white.png` | The logo on the coloured sidebar |
