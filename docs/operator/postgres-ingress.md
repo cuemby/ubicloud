@@ -1,0 +1,165 @@
+# Postgres ingress
+
+Managed PostgreSQL databases have an IPv6 address, and clients with IPv6
+connect to it directly. The Postgres ingress lets clients that only have
+IPv4 connect too, without an IPv4 address for each database. They connect
+to the [shared IPv4 address](region-bring-up.md#share-the-hosts-ipv4-address)
+of a host, where a small service virtual machine passes the connection on to
+the database over IPv6.
+
+It is off by default. Nothing changes in a location until you create an
+ingress there.
+
+## How it works
+
+Each database hostname has an AAAA record with the address of the database,
+and an A record for each host with a working ingress. The host forwards TCP
+ports 5432 and 6432 (PgBouncer) to the ingress on it. The ingress reads the
+hostname at the start of the TLS handshake and connects to the same port of
+that database.
+
+- **Encryption is end to end.** The ingress has no certificates and cannot
+  read the connection. `sslmode=verify-full` and `channel_binding=require`
+  work.
+- **The customer's firewall rules apply.** The ingress gets the IPv4 rules
+  of the firewalls on the database's subnet, and enforces them for the
+  client's real address. The database lets the ingress in with a rule in its
+  internal firewall, which is added and removed for you.
+- **Cancelling a query works**, such as with Ctrl-C in `psql` or with the
+  query timeout of a driver.
+
+The control plane compares the configuration of each ingress with the
+databases and firewall rules every 10 seconds, and applies changes without
+interrupting connections. As with the firewall of a virtual machine, removing
+a rule affects new connections only.
+
+## Requirements
+
+- A [DNS zone](external-services.md#dns-zones) for the databases. Without one, they
+  have no hostname to find them by.
+- Hosts that share their IPv4 address, with TCP ports 5432 and 6432
+  reachable from the internet and not used for anything else.
+- Connections from the control plane (`respirate` and `monitor`) to these
+  ports on the hosts, for the health checks.
+- An `ubuntu-noble` image on each of the hosts.
+
+The ingress does not change how databases are created: their virtual
+machines still ask for a public IPv4 address, so they are only placed on
+hosts that have routed IPv4 subnets. Clients don't use that address once
+the location has an ingress.
+
+## Settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `POSTGRES_INGRESS_SERVICE_PROJECT_ID` | unset | Project that owns the virtual machines. Can be the same as for other services |
+| `POSTGRES_INGRESS_BINARY_URL` | unset | Where the virtual machines download the program from |
+| `POSTGRES_INGRESS_BINARY_SHA256` | unset | SHA-256 digest of the program, in lower case |
+| `POSTGRES_INGRESS_VM_SIZE` | `burstable-2` | Size of new virtual machines. Burstable sizes need a host that accepts slices |
+| `POSTGRES_INGRESS_MAX_CONNECTIONS_PER_CLIENT` | `500` | Sessions that one client address can have through one ingress |
+
+Restart the control-plane processes after changing them.
+
+## Turn it on
+
+1. Build the program for the architecture of your hosts, put it where the
+   virtual machines can download it, and set the URL and digest:
+
+   ```
+   cd postgres-ingress
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" .
+   sha256sum postgres-ingress
+   ```
+
+2. Roll out the current host software and turn on the shared IPv4 address on
+   each host. See
+   [Share the host's IPv4 address](region-bring-up.md#share-the-hosts-ipv4-address).
+
+3. Create an ingress on each host that should have one:
+
+   ```ruby
+   Prog::Postgres::PostgresIngressNexus.assemble(VmHost["<host ubid>"].id)
+   ```
+
+When the first ingress of a location is ready, its state becomes `healthy`
+and the hostnames of **all databases in the location** change: they get an
+AAAA record if they had none, and their A records have the addresses of the
+hosts. This is also the case for databases that have their own IPv4 address,
+so first check the limits below. Their clients use the new address for new
+connections only.
+
+Create an ingress on at least two hosts, so that one can fail.
+
+## When an ingress fails
+
+The control plane connects to each ingress over the same address as clients
+do, every few seconds. After three failures, the ingress gets the state
+`unhealthy` and its address is removed from DNS. The records can be cached
+for 10 seconds. It is added again once the ingress answers. There is a page
+if that takes more than 10 minutes.
+
+If all ingresses in a location fail at once, their addresses stay in DNS, as
+the cause can be the connection of the control plane.
+
+Open connections through a failed host are lost. Most clients try the next
+address if one does not answer, but some only try one, and fail until the
+address is removed.
+
+## Maintenance
+
+To install a new version of the program, change the URL and digest, restart
+the control-plane processes, and then, for one ingress at a time:
+
+```ruby
+PostgresIngress["<ubid>"].incr_upgrade
+```
+
+This restarts the program, which closes the connections through this
+ingress. Clients have to connect again.
+
+To remove an ingress, for example before you remove its host:
+
+```ruby
+PostgresIngress["<ubid>"].incr_destroy
+```
+
+Its address is removed from DNS a minute before the virtual machine is
+destroyed. After the last ingress of a location is removed, the A records
+have the databases' own IPv4 addresses again, if they have one.
+
+## Limits
+
+- **Clients have to send the hostname in TLS.** `libpq` does since version
+  14. Programs that use an older one need IPv6. So do clients that connect
+  by address instead of by hostname, and clients that don't use TLS: these
+  get the error "SSL connection is required".
+- **`sslnegotiation=direct`** needs PostgreSQL 17 or newer, as without the
+  ingress. The Go driver `lib/pq` does not have it, and works in its normal
+  mode.
+- **The database's log has the address of the ingress** for clients that use
+  it, and so does `pg_stat_activity`. Rules in `pg_hba.conf` see it too. The
+  log of the ingress has the client's address, together with the address and
+  port that the database sees.
+- **Clients behind one address share a connection limit.** Connections above
+  it fail with the TLS alert "internal error", and the log of the ingress has
+  the result `too_many_connections`.
+- `POSTGRES_INTERNAL_FIREWALL_CIDRS` only applies to direct connections. The
+  ingress does not let these networks in unless the customer's rules do.
+- Virtual machines that share the address of a host connect to the ingress
+  with that address. A rule that allows it allows all of them.
+
+## Logs and metrics
+
+On the virtual machine, `journalctl -u postgres-ingress` has a line for the
+start and the end of each session, and for each connection that was rejected
+and why. `http://127.0.0.1:9434/metrics` has metrics in the Prometheus
+format. The control plane does not collect them.
+
+## Source
+
+- `model/postgres/postgres_ingress.rb`,
+  `prog/postgres/postgres_ingress_nexus.rb`
+- `model/postgres/postgres_resource.rb` (`public_dns_records`,
+  `sync_ingress_firewall_rules`),
+  `prog/postgres/postgres_resource_nexus.rb` (`refresh_dns_record`)
+- `postgres-ingress/`, `rhizome/postgres_ingress/`

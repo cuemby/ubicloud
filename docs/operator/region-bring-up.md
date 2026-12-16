@@ -245,6 +245,7 @@ so it needs a working host there.
 | VictoriaMetrics | `VICTORIA_METRICS_SERVICE_PROJECT_ID`, `MONITORING_SERVICE_PROJECT_ID` | Stores metrics from hosts and resources, and the packet-loss check reads it | `Prog::VictoriaMetrics::VictoriaMetricsResourceNexus.assemble(project_id, name, location_id, admin_user, vm_size, storage_size_gib)` |
 | MinIO | `MINIO_SERVICE_PROJECT_ID`, optionally `POSTGRES_SERVICE_PROJECT_ID` | Backups and write-ahead log of customer PostgreSQL, one cluster per location | `Prog::Minio::MinioClusterNexus.assemble(project_id, cluster_name, location_id, admin_user, storage_size_gib, pool_count, server_count, drive_count, vm_size)` |
 | Parseable (optional) | `PARSEABLE_SERVICE_PROJECT_ID` | Log storage for PostgreSQL servers | `Prog::Parseable::ParseableResourceNexus.assemble(project_id:, name:, location_id:, admin_user:, vm_size:, storage_size_gib:)` |
+| Postgres ingress (optional) | `POSTGRES_INGRESS_SERVICE_PROJECT_ID` | Lets clients without IPv6 connect to PostgreSQL through the hosts' IPv4 addresses | See [Postgres ingress](postgres-ingress.md) |
 | Rollout test project | `ROLLOUTS_PROJECT_ID` | Where the host-software rollout creates its test virtual machine | an ordinary project; see [Upgrades](upgrades.md#host-software-rhizome) |
 
 Notes, each from the code:

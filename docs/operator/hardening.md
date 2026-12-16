@@ -61,6 +61,10 @@ firewall, so their exposure depends on the firewall rules they get:
   `CONTROL_PLANE_OUTBOUND_CIDRS` and port 8427 from anywhere
   (`VictoriaMetricsResource#set_firewall_rules`). The port is protected by
   the resource's username and password and by TLS, not by address.
+- [Postgres ingress](postgres-ingress.md) virtual machines allow SSH from
+  `CONTROL_PLANE_OUTBOUND_CIDRS`, ports 5432 and 6432 from any IPv4 address,
+  and port 5434 from each other. The ingress itself enforces the firewall
+  rules of each database.
 
 ## Admin site
 
