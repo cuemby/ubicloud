@@ -54,6 +54,13 @@ RSpec.describe Prog::DnsZone::SetupDnsServerVm do
       expect(vm.unix_user).to eq "ubi"
     end
 
+    it "creates the VM with an IPv4 address only if the location gives service VMs one" do
+      expect(Vm[described_class.assemble(ds).stack[0]["subject_id"]].ip4_enabled).to be true
+
+      Location[Location::HETZNER_FSN1_ID].update(service_vm_ipv4: false)
+      expect(Vm[described_class.assemble(ds).stack[0]["subject_id"]].ip4_enabled).to be false
+    end
+
     it "errors out if the dns service project id is not put into config properly" do
       expect(Config).to receive(:dns_service_project_id).and_return(nil)
       expect {

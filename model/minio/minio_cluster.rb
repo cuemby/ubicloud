@@ -26,8 +26,8 @@ class MinioCluster < Sequel::Model
     pools.sum(&:drive_count)
   end
 
-  def ip4_urls
-    servers.map(&:ip4_url)
+  def server_urls
+    servers.map(&:public_url)
   end
 
   def single_instance_single_drive?

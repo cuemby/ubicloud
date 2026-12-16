@@ -127,6 +127,20 @@ RSpec.describe VictoriaMetricsResource do
         expect(checker).to receive(:check).with(:AAAA, vmr.hostname, "2a01::2")
         expect(vmr.check_all_dns_records).to eq [failure]
       end
+
+      it "only checks the AAAA record, with IPv6 DNS servers, if the VMs have no IPv4 address" do
+        dns_server = DnsServer.create(name: "ns1.ubicloud.com")
+        dns_zone.add_dns_server(dns_server)
+        dns_server.add_vm(create_vm(name: "ns1", ephemeral_net6: "2a02::/64"))
+        vm = create_vm(ephemeral_net6: "2a01::/64")
+        VictoriaMetricsServer.create(victoria_metrics_resource_id: vmr.id, vm_id: vm.id, is_representative: true)
+
+        checker = DnsChecker::Checker.new(nil)
+        expect(DnsChecker).to receive(:open).with(["2a02::2"]).and_call_original
+        expect(DnsChecker::Checker).to receive(:new).and_return(checker)
+        expect(checker).to receive(:check).with(:AAAA, vmr.hostname, "2a01::2")
+        expect(vmr.check_all_dns_records).to eq []
+      end
     end
   end
 

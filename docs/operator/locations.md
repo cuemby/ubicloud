@@ -3,8 +3,9 @@
 A location is a place resources run in: a data center of bare metal
 hosts, or a region of a cloud provider. Every host, virtual machine,
 subnet, database and cluster belongs to one. This page covers adding
-locations, choosing which ones offer PostgreSQL and Kubernetes, hiding
-the locations the migrations create, and the locations rollouts update.
+locations, choosing which ones offer PostgreSQL and Kubernetes, running
+managed services without public IPv4 addresses, hiding the locations the
+migrations create, and the locations rollouts update.
 
 ## Locations in the database
 
@@ -20,6 +21,7 @@ Locations are rows of the `location` table:
 | `project_id` | Empty for public locations, offered to all projects; set for a location private to one project, such as one in the customer's own cloud account |
 | `byoc` | Whether the location is in the customer's own cloud account |
 | `dedicated` | Whether its hosts are dedicated to single projects |
+| `service_vm_ipv4` | Whether the virtual machines of managed services get a public IPv4 address, which is the default; see [Service virtual machines without IPv4](#service-virtual-machines-without-ipv4) |
 
 The migrations create the public locations of the Ubicloud managed
 service, such as `hetzner-fsn1`, `hetzner-hel1`, `leaseweb-wdc02`,
@@ -76,6 +78,75 @@ locations, set by name:
 Both are comma separated lists of location names. They do not depend on
 `visible`, so hiding a location does not stop offering PostgreSQL or
 Kubernetes there: remove it from these lists as well.
+
+## Service virtual machines without IPv4
+
+PostgreSQL servers and the virtual machines that the cloud runs for itself
+get a public IPv4 address each by default. A virtual machine with an IPv4
+address is only placed on a host with a free address in a routed IPv4
+subnet, so in a location whose hosts have no such subnets, none of them can
+be created.
+
+Turn `service_vm_ipv4` off to create them with an IPv6 address only:
+
+```ruby
+Location[name: "example-loc1"].update(service_vm_ipv4: false)
+```
+
+or pass `service_vm_ipv4: false` to `Prog::LocationNexus.assemble` when you
+add the location. Only bare metal locations can turn it off.
+
+It applies to new virtual machines of:
+
+- PostgreSQL databases, including standbys, read replicas and replacements;
+- DNS servers, MinIO, VictoriaMetrics and Parseable;
+- the test of a [host software rollout](upgrades.md#host-software-rhizome).
+
+The control plane then uses their IPv6 addresses, and their hostnames get
+AAAA records and no A records. Customers can still ask for an IPv4 address
+for their own virtual machines, which needs a routed subnet as before.
+
+### Before you turn it off
+
+- **The control plane needs IPv6.** `respirate` and `monitor` connect to
+  these virtual machines over IPv6. If you restrict
+  `CONTROL_PLANE_OUTBOUND_CIDRS`, it must have the IPv6 addresses they
+  connect from.
+- **The hosts should share their IPv4 address** for outbound connections.
+  Service virtual machines download software from GitHub, which only has
+  IPv4. See
+  [Share the host's IPv4 address](region-bring-up.md#share-the-hosts-ipv4-address).
+- **Create MinIO after you turn it off.** A MinIO cluster that has IPv4
+  addresses has no AAAA record, so databases without one only reach it
+  through the host's shared address.
+- **Existing virtual machines keep their IPv4 address**, but their
+  replacements don't get one. A database loses its address when it is
+  resized or fails over to a server created after the change. Turn on the
+  ingress first if it has clients without IPv6.
+
+### Reaching databases
+
+The hostname of a database without an IPv4 address always has an AAAA
+record. Clients without IPv6 can connect once the location has a
+[Postgres ingress](postgres-ingress.md): the hostname then also has A
+records with the addresses of the hosts, as it does for databases that have
+an IPv4 address. Without an ingress, only clients with IPv6 can connect.
+
+Without a [DNS zone](external-services.md#dns-zones) for the databases,
+customers connect to the IPv6 address itself, and the ingress can't be used.
+
+### What still needs IPv4
+
+- **DNS servers that the internet can query over IPv4.** Many resolvers have
+  no IPv6, so a zone should have name servers with an IPv4 address. Forward
+  port 53 for both TCP and UDP from the host to the DNS server, and use the
+  host's address for the name server's A record at your registrar. See
+  [Forward a port](region-bring-up.md#forward-a-port).
+- **Kubernetes nodes** and the virtual machines that build their images,
+  inference endpoints and routers, GitHub Actions runners and pools of
+  virtual machines. They ignore this setting and need routed IPv4 subnets.
+- **"Force Create VM"** on the admin site's page of a host, which always
+  asks for an IPv4 address.
 
 ## Hiding seeded locations
 

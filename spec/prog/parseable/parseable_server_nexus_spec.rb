@@ -57,6 +57,15 @@ RSpec.describe Prog::Parseable::ParseableServerNexus do
     nx.vm.update(ephemeral_net6: "2a01::/64")
   end
 
+  describe ".assemble" do
+    it "creates the VM with an IPv4 address only if the location gives service VMs one" do
+      expect(nx.vm.ip4_enabled).to be true
+
+      parseable_resource.location.update(service_vm_ipv4: false)
+      expect(described_class.assemble(parseable_resource).subject.vm.ip4_enabled).to be false
+    end
+  end
+
   describe "#start" do
     it "naps if vm strand is not yet waiting" do
       nx.vm.strand.update(label: "start")
@@ -76,6 +85,20 @@ RSpec.describe Prog::Parseable::ParseableServerNexus do
 
       expect(dns_zone.records_dataset.where(type: "A", data: "1.2.3.4", tombstoned: false).count).to eq(1)
       expect(dns_zone.records_dataset.where(type: "AAAA", data: "2a01::2", tombstoned: false).count).to eq(1)
+    end
+  end
+
+  context "when the VM has no IPv4 address" do
+    it "only inserts and deletes an AAAA record" do
+      AssignedVmAddress.dataset.destroy
+      nx.vm.strand.update(label: "wait")
+      dns_zone
+
+      expect { nx.start }.to hop("bootstrap_rhizome")
+      expect(dns_zone.records_dataset.select_map([:type, :data])).to eq [["AAAA", "2a01::2"]]
+
+      expect { nx.destroy }.to hop("wait_children_destroyed")
+      expect(dns_zone.records_dataset.where(:tombstoned).select_map([:type, :data])).to eq [["AAAA", "2a01::2"]]
     end
   end
 

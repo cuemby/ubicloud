@@ -107,7 +107,7 @@ class Vm < Sequel::Model
       next if provisioned_at.nil? || self[:display_state] == "deleting"
 
       delete_dns_records(zone)
-      {"AAAA" => ip6_string, "A" => ip4_string}.compact.each do |type, data|
+      public_address_records.each do |type, data|
         zone.insert_record(record_name: hostname, type:, ttl: 10, data:)
       end
     end
@@ -133,6 +133,17 @@ class Vm < Sequel::Model
 
   def ip6_string
     ip6&.to_s
+  end
+
+  # The address to reach the VM at, which is only an IPv6 address if the VM has
+  # no IPv4 address.
+  def public_address
+    ip4_string || ip6_string
+  end
+
+  # The data of the DNS records for the public addresses of the VM, by type
+  def public_address_records
+    {"A" => ip4_string, "AAAA" => ip6_string}.compact
   end
 
   def user_nic

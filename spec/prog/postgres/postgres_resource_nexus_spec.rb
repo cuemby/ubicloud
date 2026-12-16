@@ -638,6 +638,24 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
         expect(Semaphore.where(strand_id: ingresses.map(&:id), name: "reconfigure").count).to eq 2
       end
 
+      it "only uses the addresses of the ingresses for IPv4 if the database has no IPv4 address" do
+        dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
+        Firewall.create(name: "#{postgres_resource.ubid}-internal-firewall", project_id: postgres_project.id, location_id:)
+        remove_ipv4(postgres_server)
+
+        expect { nx.refresh_dns_record }.to hop("wait")
+        expect(dns_zone.records_dataset.where(name: hostname).select_order_map([:type, :data])).to eq [["AAAA", postgres_server.vm.ip6_string]]
+
+        ingress = create_postgres_ingress(address: "128.0.0.1", state: "healthy")
+        Strand.create_with_id(ingress, prog: "Postgres::PostgresIngressNexus", label: "wait")
+        DnsRecord.dataset.destroy
+        expect { nx.refresh_dns_record }.to hop("wait")
+        expect(dns_zone.records_dataset.where(name: hostname).select_order_map([:type, :data])).to eq [
+          ["A", "128.0.0.1"],
+          ["AAAA", postgres_server.vm.ip6_string],
+        ]
+      end
+
       it "does not create public AAAA record if one does not exist" do
         postgres_server
         dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
@@ -806,6 +824,17 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
         .value
         .split(", ")
       expect(sans).to eq ["DNS:#{postgres_resource.identity}", "IP Address:#{vm.ip4_string}", "IP Address:#{vm.private_ipv4_string}"]
+    end
+
+    it "uses the IPv6 address without a dns zone and IPv4 address" do
+      postgres_resource.update(root_cert_1: nil, server_cert: nil, client_root_cert_1: nil)
+      remove_ipv4(postgres_server)
+      vm = postgres_server.vm
+
+      expect { nx.initialize_certificates }.to hop("wait_servers")
+
+      san = OpenSSL::X509::Certificate.new(postgres_resource.reload.server_cert).extensions.find { it.oid == "subjectAltName" }.value
+      expect(san.scan(/IP Address:([^,]+)/).flatten.map { IPAddr.new(it) }).to eq [IPAddr.new(vm.ip6_string), IPAddr.new(vm.private_ipv4_string)]
     end
 
     it "hops is using a publicly signed certificate and initial cert is already creted" do

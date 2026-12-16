@@ -135,7 +135,7 @@ RSpec.describe ParseableResource do
       expect(parseable_resource.blob_storage_endpoint).to eq("https://test-minio.minio.example.com:9000")
     end
 
-    it "samples from ip4_urls when url is nil" do
+    it "samples from the server URLs when url is nil" do
       expect(Config).to receive_messages(postgres_service_project_id: parseable_service_project.id, minio_service_project_id: parseable_service_project.id, minio_host_name: "minio.example.com")
       pool = MinioPool.create(cluster_id: minio_cluster.id, start_index: 0, server_count: 1, drive_count: 1, storage_size_gib: 100, vm_size: "standard-2")
       MinioServer.create(minio_pool_id: pool.id, vm_id: create_vm.id, index: 0)

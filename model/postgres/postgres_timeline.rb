@@ -224,7 +224,7 @@ class PostgresTimeline < Sequel::Model
   S3BlobStorage = Struct.new(:url)
 
   def blob_storage_endpoint
-    @blob_storage_endpoint ||= blob_storage.url || blob_storage.ip4_urls.sample
+    @blob_storage_endpoint ||= blob_storage.url || blob_storage.server_urls.sample
   end
 
   def blob_storage_policy

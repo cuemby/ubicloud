@@ -19,8 +19,8 @@ hostname at the start of the TLS handshake and connects to the same port of
 that database.
 
 The AAAA record is always written once the location has an ingress that is
-ready. In a location without one, an AAAA record is only kept up to date if
-the hostname already has it, as before.
+ready, and for a database that has no IPv4 address of its own. Otherwise, an
+AAAA record is only kept up to date if the hostname already has it.
 
 - **Encryption is end to end.** The ingress has no certificates and cannot
   read the connection. `sslmode=verify-full` and `channel_binding=require`
@@ -47,11 +47,11 @@ a rule affects new connections only.
   ports on the hosts, for the health checks.
 - An `ubuntu-noble` image on each of the hosts.
 
-The ingress does not change how databases are created: their virtual
-machines still ask for a public IPv4 address, so they are only placed on
+The ingress does not change how databases are created: by default, their
+virtual machines ask for a public IPv4 address, so they are only placed on
 hosts that have routed IPv4 subnets. Clients don't use that address once
-the location has an ingress. This is a known limit until databases can be
-created without a public IPv4 address.
+the location has an ingress. To create databases without one, see
+[Service virtual machines without IPv4](locations.md#service-virtual-machines-without-ipv4).
 
 ## Settings
 

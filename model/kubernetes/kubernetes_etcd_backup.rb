@@ -45,7 +45,7 @@ class KubernetesEtcdBackup < Sequel::Model
   end
 
   def blob_storage_endpoint
-    @blob_storage_endpoint ||= blob_storage.url || blob_storage.ip4_urls.sample
+    @blob_storage_endpoint ||= blob_storage.url || blob_storage.server_urls.sample
   end
 
   def blob_storage_client

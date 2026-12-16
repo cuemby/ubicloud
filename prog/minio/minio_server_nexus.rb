@@ -31,7 +31,7 @@ class Prog::Minio::MinioServerNexus < Prog::Base
           {encrypted: true, size_gib: 30},
         ] + Array.new(minio_pool.per_server_drive_count) { {encrypted: true, size_gib: (minio_pool.per_server_storage_size / minio_pool.per_server_drive_count).floor} },
         boot_image: "ubuntu-jammy",
-        enable_ip4: true,
+        enable_ip4: minio_pool.cluster.location.service_vm_ipv4,
         private_subnet_id: minio_pool.cluster.private_subnet.id,
         distinct_storage_devices: Config.production? && !Config.is_e2e,
       )
@@ -57,7 +57,7 @@ class Prog::Minio::MinioServerNexus < Prog::Base
 
     register_deadline("wait", 10 * 60, message: "finish setup")
 
-    minio_server.cluster.dns_zone&.insert_record(record_name: cluster.hostname, type: "A", ttl: 10, data: vm.ip4_string)
+    minio_server.cluster.dns_zone&.insert_record(record_name: cluster.hostname, type: minio_server.dns_record_type, ttl: 10, data: minio_server.public_address)
 
     if cluster.uses_publicly_signed_certificates?
       hop_initialize_certificates
@@ -300,7 +300,10 @@ TIMER
   label def destroy
     register_deadline(nil, 10 * 60, message: "finish destroying")
     decr_destroy
-    minio_server.cluster.dns_zone&.delete_record(record_name: cluster.hostname, type: "A", data: vm.ip4_string)
+    # Without an address, this would delete the records of the other servers.
+    if (dns_zone = cluster.dns_zone) && (data = minio_server.public_address)
+      dns_zone.delete_record(record_name: cluster.hostname, type: minio_server.dns_record_type, data:)
+    end
     Cert.incr_destroy(current_cert_id) if current_cert_id
     minio_server.vm.sshable.destroy
     minio_server.vm.nics.each { it.incr_destroy }
@@ -366,7 +369,7 @@ TIMER
       root_cert_key = OpenSSL::PKey::EC.new(minio_server.cluster.root_cert_key_2)
     end
 
-    ip_san = (Config.development? || Config.is_e2e) ? ",IP:#{minio_server.vm.ip4}" : nil
+    ip_san = (Config.development? || Config.is_e2e) ? ",IP:#{minio_server.public_address}" : nil
 
     Util.create_certificate(
       subject: "/C=US/O=Ubicloud/CN=#{minio_server.cluster.ubid} Server Certificate",

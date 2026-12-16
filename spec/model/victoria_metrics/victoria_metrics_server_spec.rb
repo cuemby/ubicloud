@@ -44,6 +44,12 @@ RSpec.describe VictoriaMetricsServer do
     expect(vms.public_ipv6_address).to eq("fdfa:b5aa:14a3:4a3d::2")
   end
 
+  it "has an endpoint with the IPv4 address, or the IPv6 address if there is no IPv4 address" do
+    expect(vms.endpoint).to eq("https://[fdfa:b5aa:14a3:4a3d::2]:8427")
+    add_ipv4_to_vm(vm, "1.2.3.4")
+    expect(described_class[vms.id].endpoint).to eq("https://1.2.3.4:8427")
+  end
+
   it "returns victoria metrics resource properly" do
     expect(vms.resource.name).to eq("victoria-metrics-cluster")
   end

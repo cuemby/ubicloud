@@ -16,16 +16,16 @@ class Prog::RolloutRhizome < Prog::Base
 
     vm_memory_gib = Option::VmSizes.find { it.name == Prog::Vm::Nexus::DEFAULT_SIZE && it.arch == "x64" }.memory_gib
 
+    has_free_ipv4 = DB[:ipv4_address]
+      .left_join(:assigned_vm_address, [:ip])
+      .join(:address, [:cidr])
+      .where(Sequel[:assigned_vm_address][:ip] => nil)
+      .where(Sequel[:address][:routed_to_host_id] => Sequel[:vm_host][:id])
+      .exists
+
     initial_vm_host_ds = vm_host_ds
       .where { total_hugepages_1g >= used_hugepages_1g + vm_memory_gib }
-      .where(
-        DB[:ipv4_address]
-          .left_join(:assigned_vm_address, [:ip])
-          .join(:address, [:cidr])
-          .where(Sequel[:assigned_vm_address][:ip] => nil)
-          .where(Sequel[:address][:routed_to_host_id] => Sequel[:vm_host][:id])
-          .exists,
-      )
+      .where(Sequel.|({location_id: Location.exclude(:service_vm_ipv4).select(:id)}, has_free_ipv4))
       .where(id: BootImage.where(name: Config.default_boot_image_name).exclude(activated_at: nil).select(:vm_host_id))
 
     initial_host_ids = DB.ignore_duplicate_queries do
@@ -88,7 +88,7 @@ class Prog::RolloutRhizome < Prog::Base
 
   label def setup_vms_on_initial_hosts
     ssh_key = SshKey.generate
-    vm_strands = VmHost.where(id: initial_host_ids).all.map do |vm_host|
+    vm_strands = VmHost.where(id: initial_host_ids).eager(:location).all.map do |vm_host|
       Prog::Vm::Nexus.assemble(
         ssh_key.public_key,
         vm_project_id,
@@ -96,7 +96,7 @@ class Prog::RolloutRhizome < Prog::Base
         unix_user: "rhizome",
         force_host_id: vm_host.id,
         location_id: vm_host.location_id,
-        enable_ip4: true,
+        enable_ip4: vm_host.location.service_vm_ipv4,
       )
     end
     self.initial_vm_ids = vm_strands.map(&:id)
@@ -113,7 +113,7 @@ class Prog::RolloutRhizome < Prog::Base
     Vm.eager(:location).where(id: initial_vm_ids).all do
       # id is used for ubid in a Clog.emit call
       sshable = Sshable.new_with_id(
-        host: it.ip4_string,
+        host: it.public_address,
         raw_private_key_1: SshKey.from_binary(Base64.strict_decode64(initial_vms_keypair)).keypair,
         unix_user: "rhizome",
       )

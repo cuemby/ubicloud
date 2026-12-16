@@ -52,6 +52,18 @@ RSpec.describe Prog::Postgres::PostgresServerNexus do
       create_postgres_resource(project: user_project, location_id:)
     }
 
+    it "creates the VM with an IPv4 address only if the location gives service VMs one" do
+      timeline_id = create_postgres_timeline(location_id:).id
+      firewall
+
+      st = described_class.assemble(resource_id: postgres_resource.id, timeline_id:, timeline_access: "push", is_representative: true)
+      expect(st.subject.vm.ip4_enabled).to be true
+
+      postgres_resource.location.update(service_vm_ipv4: false)
+      st = described_class.assemble(resource_id: postgres_resource.id, timeline_id:, timeline_access: "fetch")
+      expect(st.subject.vm.ip4_enabled).to be false
+    end
+
     it "creates postgres server and vm with sshable" do
       postgres_timeline = create_postgres_timeline(location_id:)
       firewall

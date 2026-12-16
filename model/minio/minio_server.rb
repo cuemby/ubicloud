@@ -22,7 +22,7 @@ class MinioServer < Sequel::Model
   def generate_etc_hosts_entry
     entries = ["127.0.0.1 #{hostname}"]
     entries += cluster.servers.reject { it.id == id }.map do |server|
-      "#{server.public_ipv4_address} #{server.hostname}"
+      "#{server.public_address} #{server.hostname}"
     end
     entries.join("\n")
   end
@@ -35,8 +35,13 @@ class MinioServer < Sequel::Model
     vm.private_ipv4.to_s
   end
 
-  def public_ipv4_address
-    vm.ip4_string
+  def public_address
+    vm.public_address
+  end
+
+  # The type of the DNS record that the hostname of the cluster has for this server
+  def dns_record_type
+    vm.ip4_string ? "A" : "AAAA"
   end
 
   def minio_volumes
@@ -45,16 +50,16 @@ class MinioServer < Sequel::Model
     end.join(" ")
   end
 
-  def ip4_url
-    "https://#{public_ipv4_address}:9000"
+  def public_url
+    "https://#{Util.url_host(public_address)}:9000"
   end
 
   def endpoint
-    cluster.dns_zone ? "#{hostname}:9000" : "#{public_ipv4_address}:9000"
+    cluster.dns_zone ? "#{hostname}:9000" : "#{Util.url_host(public_address)}:9000"
   end
 
   def init_health_monitor_session
-    socket_path = File.join(Dir.pwd, "var", "health_monitor_sockets", "ms_#{public_ipv4_address}")
+    socket_path = File.join(Dir.pwd, "var", "health_monitor_sockets", "ms_#{public_address}")
     FileUtils.rm_rf(socket_path)
     FileUtils.mkdir_p(socket_path)
 
@@ -114,7 +119,7 @@ class MinioServer < Sequel::Model
   end
 
   def server_url
-    cluster.url || ip4_url
+    cluster.url || public_url
   end
 
   def client(socket: nil)

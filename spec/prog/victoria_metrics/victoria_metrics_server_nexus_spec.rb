@@ -52,6 +52,13 @@ RSpec.describe Prog::VictoriaMetrics::VictoriaMetricsServerNexus do
       expect(VictoriaMetricsServer.first.is_representative).to be false
     end
 
+    it "creates the VM with an IPv4 address only if the location gives service VMs one" do
+      expect(described_class.assemble(victoria_metrics_resource.id).subject.vm.ip4_enabled).to be true
+
+      victoria_metrics_resource.location.update(service_vm_ipv4: false)
+      expect(described_class.assemble(victoria_metrics_resource.id, is_representative: false).subject.vm.ip4_enabled).to be false
+    end
+
     it "keeps the server off the hosts of the resource's other servers" do
       host = create_vm_host
       VictoriaMetricsServer[described_class.assemble(victoria_metrics_resource.id).id].vm.update(vm_host_id: host.id)
@@ -422,6 +429,15 @@ RSpec.describe Prog::VictoriaMetrics::VictoriaMetricsServerNexus do
       expect(san).to include("IP Address:1.1.1.1")
       ip6_san = san.scan(/IP Address:([0-9A-Fa-f:]+)/).last.first
       expect(IPAddr.new(ip6_san)).to eq(IPAddr.new(nx.vm.ip6.to_s))
+    end
+
+    it "only adds the IPv6 address as IP SAN if there is no IPv4 address" do
+      expect(Config).to receive(:development?).and_return(true)
+      nx.vm.update(ephemeral_net6: "2a01:4f8:10a:128b:814c::/79")
+
+      cert = OpenSSL::X509::Certificate.new(nx.create_certificate.first)
+      san = cert.extensions.find { it.oid == "subjectAltName" }.value
+      expect(san.scan(/IP Address:([^,]+)/).flatten.map { IPAddr.new(it) }).to eq [IPAddr.new("2a01:4f8:10a:128b:814c::2")]
     end
   end
 

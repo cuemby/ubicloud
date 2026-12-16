@@ -269,8 +269,8 @@ Notes, each from the code:
 - Customer PostgreSQL servers are given a DNS name only when a zone
   exists in `POSTGRES_SERVICE_PROJECT_ID` with the name the code builds:
   the location's `dns_suffix`, if set, then `POSTGRES_SERVICE_HOSTNAME_V3`
-  (default `pg.ubicloud.app`). Otherwise customers connect by IPv4
-  address (`model/postgres/postgres_resource.rb`, `hostname` and
+  (default `pg.ubicloud.app`). Otherwise customers connect by
+  address, IPv4 if the server has one (`model/postgres/postgres_resource.rb`, `hostname` and
   `dns_zone`).
 - `SetupDnsServerVm.assemble` refuses to run when the existing virtual
   machines of that DNS server disagree on the zone contents, so add
@@ -279,6 +279,10 @@ Notes, each from the code:
   (`prog/dns_zone/setup_dns_server_vm.rb`,
   `prog/victoria_metrics/victoria_metrics_server_nexus.rb`). Download it to
   at least one host in the location first.
+- Service virtual machines get a public IPv4 address, so their hosts need
+  routed IPv4 subnets. If yours have none, turn this off for the location
+  before you create any service; see
+  [Service virtual machines without IPv4](locations.md#service-virtual-machines-without-ipv4).
 - `CONTROL_PLANE_OUTBOUND_CIDRS` is where service virtual machines allow
   SSH from. Set it to the addresses `respirate` and `monitor` connect
   from.
@@ -334,8 +338,8 @@ fine for virtual machines alone.
 
 - The hosts show `accepting` in the admin site and their strand is in
   `wait`.
-- A test virtual machine in your own project starts, gets IPv4 and IPv6
-  and can reach the internet.
+- A test virtual machine in your own project starts, gets IPv6, and IPv4
+  if you asked for it, and can reach the internet.
 - Each service resource's strand is in `wait`, and `monitor` is
   scraping the hosts: the admin site has no pages open for them.
 - Show the location: `rake 'show_locations[production,example-loc1]'`.

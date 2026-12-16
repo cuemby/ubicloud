@@ -530,6 +530,20 @@ RSpec.describe Clover, "postgres" do
         ]
       end
 
+      it "shows the IPv6 address in brackets in URLs if there is no DNS zone and IPv4 address" do
+        pg.strand.update(label: "wait")
+        pg.representative_server.vm.update(ephemeral_net6: "2001:db8::/79")
+        visit "#{project.path}#{pg.path}/connection"
+        password = pg.superuser_password
+        expect(page.all(".connection-info-box div[data-content]").map { it["data-content"] }.first(5)).to eq [
+          "postgresql://postgres:#{password}@[2001:db8::2]:5432/postgres?sslmode=require&channel_binding=require",
+          "psql 'postgresql://postgres:#{password}@[2001:db8::2]:5432/postgres?sslmode=require&channel_binding=require'",
+          "PGHOST=2001:db8::2\nPGPORT=5432\nPGUSER=postgres\nPGPASSWORD=#{password}\nPGDATABASE=postgres\nPGSSLMODE=require\nPGCHANNELBINDING=require",
+          "host: 2001:db8::2\nport: 5432\nuser: postgres\npassword: #{password}\ndatabase: postgres\nsslmode: require\nchannel_binding: require",
+          "jdbc:postgresql://[2001:db8::2]:5432/postgres?user=postgres&password=#{password}&ssl=true&channelBinding=require",
+        ]
+      end
+
       it "does not show connection information if the resource is creating" do
         pg.strand.update(label: "wait_servers")
         visit "#{project.path}#{pg.path}/connection"

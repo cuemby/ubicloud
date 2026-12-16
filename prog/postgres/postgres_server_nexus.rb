@@ -48,7 +48,7 @@ class Prog::Postgres::PostgresServerNexus < Prog::Base
         storage_volumes: storage_volumes(postgres_resource),
         boot_image:,
         private_subnet_id: postgres_resource.private_subnet_id,
-        enable_ip4: true,
+        enable_ip4: postgres_resource.location.service_vm_ipv4,
         arch:,
         allow_private_subnet_in_other_project: true,
         exclude_host_ids:,

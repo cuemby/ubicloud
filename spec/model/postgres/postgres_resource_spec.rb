@@ -109,6 +109,14 @@ RSpec.describe PostgresResource do
     expect(postgres_resource.connection_string).to eq("postgres://postgres:dummy-password@1.2.3.4:5432/postgres?sslmode=require&channel_binding=require")
   end
 
+  it "returns connection string with IPv6 address if config is not set and the server has no IPv4 address" do
+    vm = create_hosted_vm(project, private_subnet, "pg-vm")
+    PostgresServer.create(timeline:, resource_id: postgres_resource.id, vm_id: vm.id, is_representative: true, synchronization_status: "ready", timeline_access: "push", version: "17")
+    vm.update(ephemeral_net6: "2001:db8::/79")
+    expect(postgres_resource.hostname).to eq("2001:db8::2")
+    expect(postgres_resource.connection_string).to eq("postgres://postgres:dummy-password@[2001:db8::2]:5432/postgres?sslmode=require&channel_binding=require")
+  end
+
   it "returns replication_connection_string for hostname version v1" do
     postgres_resource.update(hostname_version: "v1")
     expect(postgres_resource).to receive(:dns_zone).and_return(instance_double(DnsZone)).at_least(:once)
@@ -1743,6 +1751,14 @@ RSpec.describe PostgresResource do
           postgres_resource.dns_zone.insert_record(type: "AAAA", record_name: postgres_resource.hostname, data: "fe80::2", ttl: 30)
 
           expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, ["10.1.2.3"])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, ["fe80::2"])
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv6_string])
+          expect(postgres_resource.check_all_dns_records).to eq []
+        end
+
+        it "only resolves the public AAAA record if the database has no IPv4 address" do
+          remove_ipv4(postgres_resource.representative_server)
           expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, ["fe80::2"])
           expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
           expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv6_string])
