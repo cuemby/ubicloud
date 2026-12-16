@@ -383,4 +383,15 @@ RSpec.describe Location do
       expect(described_class[name: "hetzner-fsn1"].scheduled_maintenance_events).to eq({})
     end
   end
+
+  it "gives service VMs an IPv4 address by default, which only metal locations can turn off" do
+    location = described_class[name: "hetzner-fsn1"]
+    expect(location.service_vm_ipv4).to be true
+    location.update(service_vm_ipv4: false)
+    expect(location.reload.service_vm_ipv4).to be false
+
+    %w[us-west-2 gcp-us-central1].each do |name|
+      expect { described_class[name:].update(service_vm_ipv4: false) }.to raise_error(Sequel::ValidationFailed)
+    end
+  end
 end

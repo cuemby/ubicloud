@@ -173,4 +173,13 @@ RSpec.describe Util do
       expect(hash[:exception]).not_to have_key(:stderr)
     end
   end
+
+  describe ".url_host" do
+    it "puts only IPv6 addresses in brackets" do
+      expect(described_class.url_host("2001:db8::2")).to eq "[2001:db8::2]"
+      expect(described_class.url_host("1.2.3.4")).to eq "1.2.3.4"
+      expect(described_class.url_host("db.example.com")).to eq "db.example.com"
+      expect(described_class.url_host(nil)).to be_nil
+    end
+  end
 end

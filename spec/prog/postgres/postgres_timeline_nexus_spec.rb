@@ -82,7 +82,7 @@ RSpec.describe Prog::Postgres::PostgresTimelineNexus do
   def mock_admin_minio_client(minio_cluster)
     client = instance_double(Minio::Client)
     expect(Minio::Client).to receive(:new).with(
-      endpoint: minio_cluster.ip4_urls.first,
+      endpoint: minio_cluster.server_urls.first,
       access_key: minio_cluster.admin_user,
       secret_key: minio_cluster.admin_password,
       ssl_ca_data: minio_cluster.root_cert_1,

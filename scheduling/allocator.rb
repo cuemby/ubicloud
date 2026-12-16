@@ -388,7 +388,7 @@ module Scheduling::Allocator
       vm.set(**update_args)
       vm.save_with_ephemeral_net6_error_retrying(vm_host)
       AssignedVmAddress.create(dst_vm_id: vm.id, ip: ip4.to_s, address_id: address.id) if ip4
-      vm.sshable&.update(host: vm.ip4_string || vm.ip6_string)
+      vm.sshable&.update(host: vm.public_address)
     end
 
     def initialize(candidate_host, request)

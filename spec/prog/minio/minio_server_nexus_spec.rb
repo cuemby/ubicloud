@@ -78,6 +78,15 @@ RSpec.describe Prog::Minio::MinioServerNexus do
       expect(Vm.first.strand.stack[0]["storage_volumes"][1]["size_gib"]).to eq 100
     end
 
+    it "creates the VM with an IPv4 address only if the location gives service VMs one" do
+      described_class.assemble(minio_pool.id, 0)
+      expect(Vm.select_map(:ip4_enabled)).to eq [true]
+
+      minio_pool.cluster.location.update(service_vm_ipv4: false)
+      server = described_class.assemble(minio_pool.id, 1).subject
+      expect(server.vm.ip4_enabled).to be false
+    end
+
     it "fails if pool is not valid" do
       expect {
         described_class.assemble(SecureRandom.uuid, 0)
@@ -134,7 +143,7 @@ RSpec.describe Prog::Minio::MinioServerNexus do
       expect(nx.minio_server.cluster).to receive(:dns_zone).and_return(dz).at_least(:once)
       vm = nx.minio_server.vm
       vm.strand.update(label: "wait")
-      expect(vm).to receive(:ip4).and_return("1.1.1.1")
+      add_ipv4_to_vm(vm, "1.1.1.1")
       expect(nx).to receive(:vm).and_return(vm).at_least(:once)
       expect(nx.minio_server.cluster.dns_zone).to receive(:insert_record).with(record_name: nx.cluster.hostname, type: "A", ttl: 10, data: "1.1.1.1")
       expect(nx).to receive(:register_deadline)
@@ -671,7 +680,7 @@ RSpec.describe Prog::Minio::MinioServerNexus do
       expect { nx.destroy }.to exit({"msg" => "minio server destroyed"})
     end
 
-    it "triggers vm destroy, nic, sshable, dnszone delete record and minio server destroy if dnszone exits" do
+    it "keeps the records of the other servers if dnszone exits and vm has no address yet" do
       DnsZone.create(project_id: minio_project.id, name: Config.minio_host_name)
       expect(nx).to receive(:register_deadline).with(nil, 10 * 60, message: "finish destroying")
       expect(nx).to receive(:decr_destroy)
@@ -679,7 +688,7 @@ RSpec.describe Prog::Minio::MinioServerNexus do
       expect(nx.minio_server.vm.user_nic).to receive(:incr_destroy)
       expect(nx.minio_server.vm).to receive(:incr_destroy)
       expect(nx.minio_server).to receive(:destroy)
-      expect(nx.minio_server.cluster.dns_zone).to receive(:delete_record).with(record_name: nx.cluster.hostname, type: "A", data: nil)
+      expect(nx.minio_server.cluster.dns_zone).not_to receive(:delete_record)
       expect { nx.destroy }.to exit({"msg" => "minio server destroyed"})
     end
 
@@ -690,10 +699,19 @@ RSpec.describe Prog::Minio::MinioServerNexus do
       expect(nx.minio_server.vm.sshable).to receive(:destroy)
       expect(nx.minio_server.vm.user_nic).to receive(:incr_destroy)
       expect(nx.minio_server.vm).to receive(:incr_destroy)
-      expect(nx.minio_server.vm).to receive(:ip4).and_return("10.10.10.10")
+      add_ipv4_to_vm(nx.minio_server.vm, "10.10.10.10")
       expect(nx.minio_server).to receive(:destroy)
       expect(nx.minio_server.cluster.dns_zone).to receive(:delete_record).with(record_name: nx.cluster.hostname, type: "A", data: "10.10.10.10")
       expect { nx.destroy }.to exit({"msg" => "minio server destroyed"})
+    end
+
+    it "only deletes the AAAA record of the server if the vm has no ipv4" do
+      dns_zone = DnsZone.create(project_id: minio_project.id, name: Config.minio_host_name)
+      nx.vm.update(ephemeral_net6: "2001:db8::/79")
+      ["2001:db8::2", "2001:db8:1::2"].each { dns_zone.insert_record(record_name: nx.cluster.hostname, type: "AAAA", ttl: 10, data: it) }
+
+      expect { nx.destroy }.to exit({"msg" => "minio server destroyed"})
+      expect(dns_zone.records_dataset.where(:tombstoned).select_map([:type, :data])).to eq [["AAAA", "2001:db8::2"]]
     end
 
     it "destroys the server's own publicly signed peer certificate" do

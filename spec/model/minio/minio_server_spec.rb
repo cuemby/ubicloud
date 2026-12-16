@@ -60,8 +60,19 @@ RSpec.describe MinioServer do
     expect(ms.private_ipv4_address).to eq("192.168.0.5")
   end
 
-  it "returns public ipv4 address properly" do
-    expect(ms.public_ipv4_address).to eq("1.2.3.4")
+  it "returns public address properly" do
+    expect(ms.public_address).to eq("1.2.3.4")
+    expect(ms.dns_record_type).to eq("A")
+  end
+
+  it "uses the IPv6 address if the VM has no IPv4 address" do
+    allow(ms.vm).to receive(:ip4).and_return(nil)
+    ms.vm.update(ephemeral_net6: "2001:db8::/79")
+    expect(ms.public_address).to eq("2001:db8::2")
+    expect(ms.dns_record_type).to eq("AAAA")
+    expect(ms.public_url).to eq("https://[2001:db8::2]:9000")
+    expect(ms.endpoint).to eq("[2001:db8::2]:9000")
+    expect(ms.server_url).to eq("https://[2001:db8::2]:9000")
   end
 
   it "returns minio cluster properly" do
@@ -174,6 +185,13 @@ RSpec.describe MinioServer do
     )
 
     expect(ms.generate_etc_hosts_entry).to eq("127.0.0.1 minio-cluster-name0.minio.ubicloud.com\n1.1.1.2 minio-cluster-name1.minio.ubicloud.com")
+  end
+
+  it "generates /etc/hosts entries with IPv6 addresses for servers without an IPv4 address" do
+    vm2 = create_vm(project_id: ms.cluster.project_id, name: "test-vm-2", ephemeral_net6: "2001:db8:1::/79")
+    described_class.create(minio_pool_id: ms.pool.id, vm_id: vm2.id, index: 1, cert: "cert2")
+
+    expect(ms.generate_etc_hosts_entry).to eq("127.0.0.1 minio-cluster-name0.minio.ubicloud.com\n2001:db8:1::2 minio-cluster-name1.minio.ubicloud.com")
   end
 
   describe "#init_metrics_export_session" do

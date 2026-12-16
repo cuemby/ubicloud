@@ -18,7 +18,8 @@ a running cloud.
   invoice PDF, the monthly invoicing job, Stripe, and turning billing
   off.
 - [Locations](locations.md): adding locations, the PostgreSQL and
-  Kubernetes locations, hiding the seeded locations, and rollout stages.
+  Kubernetes locations, managed services without public IPv4 addresses,
+  hiding the seeded locations, and rollout stages.
 - [Production install](production-install.md): the web, respirate and
   monitor processes, required settings, first migration and first
   administrator, and sizing guidance.

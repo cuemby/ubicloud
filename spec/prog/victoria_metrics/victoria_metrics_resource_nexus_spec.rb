@@ -105,6 +105,15 @@ RSpec.describe Prog::VictoriaMetrics::VictoriaMetricsResourceNexus do
       expect(dns_zone.records_dataset.where(type: "AAAA", data: "2a01::2", tombstoned: false).count).to eq(1)
     end
 
+    it "adds no A record if the server has no IPv4 address" do
+      dns_zone
+      AssignedVmAddress.dataset.destroy
+
+      expect { nx.refresh_dns_record }.to hop("wait")
+
+      expect(dns_zone.records_dataset.exclude(:tombstoned).select_map([:type, :data])).to eq [["AAAA", "2a01::2"]]
+    end
+
     it "tombstones stale records before publishing the current address" do
       dns_zone.insert_record(record_name: nx.victoria_metrics_resource.hostname, type: "A", ttl: 10, data: "9.9.9.9")
 

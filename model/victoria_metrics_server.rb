@@ -24,7 +24,7 @@ class VictoriaMetricsServer < Sequel::Model
   end
 
   def endpoint
-    (Config.development? || Config.is_e2e) ? ip6_url : "https://#{vm.ip4_string}:8427"
+    (Config.development? || Config.is_e2e) ? ip6_url : "https://#{Util.url_host(vm.public_address)}:8427"
   end
 
   def init_health_monitor_session

@@ -9,12 +9,13 @@
   connection_infos = {}
   ports = [5432, 6432]
   hostnames.each do |hostname, suffix|
+    url_host = Util.url_host(hostname)
     ports.each do |port|
       ssl_params = @pg.libpq_ssl_params(channel_binding: port == 5432, publicly_signed:)
 
       ssl_opt = ssl_params.map { it.join("=") }.join("&")
-      connection_infos["url-#{port}#{suffix}"] = "postgresql://postgres:#{password}@#{hostname}:#{port}/postgres?#{ssl_opt}"
-      connection_infos["psql-#{port}#{suffix}"] = "psql 'postgresql://postgres:#{password}@#{hostname}:#{port}/postgres?#{ssl_opt}'"
+      connection_infos["url-#{port}#{suffix}"] = "postgresql://postgres:#{password}@#{url_host}:#{port}/postgres?#{ssl_opt}"
+      connection_infos["psql-#{port}#{suffix}"] = "psql 'postgresql://postgres:#{password}@#{url_host}:#{port}/postgres?#{ssl_opt}'"
 
       ssl_opt = ssl_params.map { |k, v| "PG#{k.sub("_", "").upcase}=#{v}" }.join("\n")
       connection_infos["env-#{port}#{suffix}"] = "PGHOST=#{hostname}\nPGPORT=#{port}\nPGUSER=postgres\nPGPASSWORD=#{password}\nPGDATABASE=postgres\n#{ssl_opt}"
@@ -24,7 +25,7 @@
 
       # No support for sslrootcert=system with JDBC, so no sslmode=verify-full either
       ssl_opt = (port == 5432) ? "&channelBinding=require" : ""
-      connection_infos["jdbc-#{port}#{suffix}"] = "jdbc:postgresql://#{hostname}:#{port}/postgres?user=postgres&password=#{password}&ssl=true#{ssl_opt}"
+      connection_infos["jdbc-#{port}#{suffix}"] = "jdbc:postgresql://#{url_host}:#{port}/postgres?user=postgres&password=#{password}&ssl=true#{ssl_opt}"
     end
   end %>
 

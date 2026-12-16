@@ -350,6 +350,21 @@ RSpec.describe Vm do
       expect(vm.ip4_string).to eq("1.1.1.0")
     end
 
+    it "has the ipv4 address as public address if there is one, and the ipv6 address otherwise" do
+      vm = create_vm(project_id: project.id)
+      expect(vm.public_address).to be_nil
+      expect(vm.public_address_records).to eq({})
+
+      vm.update(ephemeral_net6: "2001:db8::/64")
+      expect(vm.public_address).to eq("2001:db8::2")
+      expect(vm.public_address_records).to eq({"AAAA" => "2001:db8::2"})
+
+      AssignedVmAddress.create(dst_vm_id: vm.id, ip: "1.1.1.0/32")
+      vm.associations.clear
+      expect(vm.public_address).to eq("1.1.1.0")
+      expect(vm.public_address_records).to eq({"AAAA" => "2001:db8::2", "A" => "1.1.1.0"})
+    end
+
     it "can compute nil if ipv4 is not assigned" do
       vm = create_vm(project_id: project.id)
       expect(vm.ip4).to be_nil

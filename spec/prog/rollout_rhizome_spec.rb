@@ -81,6 +81,15 @@ RSpec.describe Prog::RolloutRhizome do
       expect(st.stack.first["initial_host_ids"]).to eq([wdc2_host.id])
     end
 
+    it "uses a host without an available IPv4 address if service VMs in its location don't get one" do
+      fsn1_host
+      wdc2_host
+      fsn1_host.location.update(service_vm_ipv4: false)
+      st = described_class.assemble(vm_project_id: project_id)
+
+      expect(st.stack.first["initial_host_ids"]).to eq([fsn1_host.id])
+    end
+
     it "skips an initial host whose IPv4 pool is fully assigned" do
       vm = create_vm
       fsn1_address = Address.create(cidr: "1.1.1.0/30", routed_to_host_id: fsn1_host.id)
@@ -183,6 +192,30 @@ RSpec.describe Prog::RolloutRhizome do
         .and change { strand_ds.count }.from(0).to(2)
       SshKey.from_binary(Base64.strict_decode64(st.stack[0]["initial_vms_keypair"]))
       expect(Vm.select_order_map(:id)).to eq st.stack[0]["initial_vm_ids"].sort!
+    end
+  end
+
+  context "when service VMs in a location don't get an IPv4 address" do
+    it "creates the VM of that location without one and connects to its IPv6 address" do
+      fsn1_host.location.update(service_vm_ipv4: false)
+      expect { nx.setup_vms_on_initial_hosts }.to hop("wait_vms_on_initial_hosts")
+      expect(Vm.select_order_map([:location_id, :ip4_enabled])).to eq [[Location::HETZNER_FSN1_ID, false], [Location::LEASEWEB_WDC02_ID, true]].sort
+      refresh_frame(nx)
+
+      fsn1_vm = Vm.first(location_id: Location::HETZNER_FSN1_ID).update(ephemeral_net6: "2001:db8::/79")
+      wdc2_vm = Vm.first(location_id: Location::LEASEWEB_WDC02_ID).update(ephemeral_net6: "2001:db8:1::/79")
+      expect(fsn1_vm.ip4).to be_nil
+      add_ipv4_to_vm(wdc2_vm, "10.0.0.1")
+
+      hosts = []
+      expect(Sshable).to receive(:new_with_id).twice do |host:, **|
+        hosts << host
+        sshable = Sshable.new
+        expect(sshable).to receive(:_cmd).twice
+        sshable
+      end
+      expect { nx.check_vms_on_initial_hosts }.to hop("destroy_vms_on_initial_hosts")
+      expect(hosts).to contain_exactly("2001:db8::2", "10.0.0.1")
     end
   end
 

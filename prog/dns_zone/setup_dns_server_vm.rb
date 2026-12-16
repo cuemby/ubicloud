@@ -42,7 +42,7 @@ class Prog::DnsZone::SetupDnsServerVm < Prog::Base
           {encrypted: true, size_gib: storage_size_gib},
         ],
         boot_image:,
-        enable_ip4: true,
+        enable_ip4: location.service_vm_ipv4,
         private_subnet_id:,
         exclude_host_ids: Config.allow_unspread_servers ? [] : dns_server.vms_dataset.where(location_id:).exclude(vm_host_id: nil).select_map(:vm_host_id),
       )

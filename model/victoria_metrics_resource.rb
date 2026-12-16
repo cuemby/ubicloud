@@ -48,11 +48,10 @@ class VictoriaMetricsResource < Sequel::Model
     return [].freeze unless dns_zone && (vm = representative_server&.vm)
 
     record_name = hostname
-    nameservers = dns_zone.dns_servers(eager: :vms).flat_map { it.vms.map(&:ip4_string) }
+    nameservers = dns_zone.dns_servers(eager: :vms).flat_map { it.vms.map(&:public_address) }
 
     DnsChecker.open(nameservers) do |dns|
-      dns.check(:A, record_name, vm.ip4_string)
-      dns.check(:AAAA, record_name, vm.ip6_string)
+      vm.public_address_records.each { |type, data| dns.check(type.to_sym, record_name, data) }
     end
   end
 

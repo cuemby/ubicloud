@@ -56,6 +56,12 @@ module PostgresTestHelpers
     s
   end
 
+  # Make the server one that was created without an IPv4 address.
+  def remove_ipv4(server)
+    AssignedVmAddress.where(dst_vm_id: server.vm_id).destroy
+    server.vm.associations.delete(:assigned_vm_address)
+  end
+
   # An ingress on its own host, which shares the given address
   def create_postgres_ingress(address:, state: "new", location_id: Location::HETZNER_FSN1_ID)
     vm_host = create_vm_host(location_id:, shared_ipv4_enabled: true)

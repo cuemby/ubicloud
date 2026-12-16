@@ -24,6 +24,11 @@ module Util
     end
   end
 
+  # The host as it has to be written in a URL, where IPv6 addresses need brackets.
+  def self.url_host(host)
+    host&.include?(":") ? "[#{host}]" : host
+  end
+
   def self.parse_key(key_data)
     OpenSSL::PKey::EC.new(key_data)
   rescue OpenSSL::PKey::PKeyError

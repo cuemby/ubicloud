@@ -26,7 +26,7 @@ class Prog::Parseable::ParseableServerNexus < Prog::Base
         ],
         boot_image: "ubuntu-noble",
         private_subnet_id: parseable_resource.private_subnet_id,
-        enable_ip4: true,
+        enable_ip4: parseable_resource.location.service_vm_ipv4,
       )
 
       id = ubid.to_uuid
@@ -41,8 +41,7 @@ class Prog::Parseable::ParseableServerNexus < Prog::Base
 
     register_deadline("wait", 10 * 60, message: "finish setup")
 
-    resource.dns_zone&.insert_record(record_name: resource.hostname, type: "A", ttl: 10, data: vm.ip4_string)
-    resource.dns_zone&.insert_record(record_name: resource.hostname, type: "AAAA", ttl: 10, data: vm.ip6_string)
+    vm.public_address_records.each { |type, data| resource.dns_zone&.insert_record(record_name: resource.hostname, type:, ttl: 10, data:) }
     cert, cert_key = create_certificate
     parseable_server.update(cert:, cert_key:)
 
@@ -232,8 +231,7 @@ TIMER
     register_deadline(nil, 10 * 60, message: "finish destroying")
     decr_destroy
 
-    resource.dns_zone&.delete_record(record_name: resource.hostname, type: "A", data: vm.ip4_string)
-    resource.dns_zone&.delete_record(record_name: resource.hostname, type: "AAAA", data: vm.ip6_string)
+    vm.public_address_records.each { |type, data| resource.dns_zone&.delete_record(record_name: resource.hostname, type:, data:) }
     Semaphore.incr(strand.children_dataset.select(:id), "destroy")
     hop_wait_children_destroyed
   end
@@ -280,7 +278,7 @@ TIMER
       root_cert_key = OpenSSL::PKey::EC.new(resource.root_cert_key_2)
     end
 
-    ip_san = (Config.development? || Config.is_e2e) ? ",IP:#{vm.ip4},IP:#{vm.ip6}" : nil
+    ip_san = (Config.development? || Config.is_e2e) ? vm.public_address_records.values.map { ",IP:#{it}" }.join : nil
 
     Util.create_certificate(
       subject: "/C=US/O=Ubicloud/CN=#{resource.ubid} Server Certificate",

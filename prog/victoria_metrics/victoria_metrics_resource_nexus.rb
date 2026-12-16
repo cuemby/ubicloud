@@ -68,8 +68,7 @@ class Prog::VictoriaMetrics::VictoriaMetricsResourceNexus < Prog::Base
     if (dns_zone = victoria_metrics_resource.dns_zone) && (server = victoria_metrics_resource.representative_server)
       record_name = victoria_metrics_resource.hostname
       dns_zone.delete_record(record_name:)
-      dns_zone.insert_record(record_name:, type: "A", ttl: 10, data: server.vm.ip4_string)
-      dns_zone.insert_record(record_name:, type: "AAAA", ttl: 10, data: server.vm.ip6_string)
+      server.vm.public_address_records.each { |type, data| dns_zone.insert_record(record_name:, type:, ttl: 10, data:) }
       self.dns_checked_at = Time.now.to_i
     end
 

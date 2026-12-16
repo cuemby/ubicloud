@@ -122,7 +122,7 @@ class PostgresResource < Sequel::Model
   end
 
   def hostname
-    dns_zone ? dns_hostname : representative_server.vm.ip4_string
+    dns_zone ? dns_hostname : representative_server.vm.public_address
   end
 
   # The hostname if there is a DNS zone for it
@@ -178,7 +178,7 @@ class PostgresResource < Sequel::Model
     URI::Generic.build2(
       scheme: "postgres",
       userinfo: "postgres:#{URI.encode_uri_component(superuser_password)}",
-      host: hostname,
+      host: Util.url_host(hostname),
       port: 5432,
       path: "/postgres",
       query: libpq_ssl_params.map { it.join("=") }.join("&"),
@@ -357,7 +357,10 @@ class PostgresResource < Sequel::Model
     ingress_addresses = PostgresIngress.public_ipv4_addresses(location_id)
     return {A: ingress_addresses, AAAA: [vm.ip6_string].compact} unless ingress_addresses.empty?
 
-    # Without ingresses, the AAAA record is only kept up to date if there is one.
+    return {AAAA: [vm.ip6_string].compact} unless vm.ip4_string
+
+    # Without ingresses, the AAAA record of a database that has an IPv4 address is
+    # only kept up to date if there is one.
     has_aaaa_record = !dns_zone.records_dataset.where(type: "AAAA", name: hostname + ".").empty?
     {A: [vm.ip4_string], AAAA: has_aaaa_record ? [vm.ip6_string] : []}
   end
@@ -366,7 +369,7 @@ class PostgresResource < Sequel::Model
   def check_all_dns_records
     return [].freeze unless dns_zone && representative_server&.vm
 
-    nameservers = dns_zone.dns_servers(eager: :vms).flat_map { it.vms.map(&:ip4_string) }
+    nameservers = dns_zone.dns_servers(eager: :vms).flat_map { it.vms.map(&:public_address) }
 
     DnsChecker.open(nameservers) do |dns|
       public_dns_records.each do |type, values|

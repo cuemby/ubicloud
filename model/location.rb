@@ -107,20 +107,23 @@ end
 
 # Table: location
 # Columns:
-#  id           | uuid    | PRIMARY KEY
-#  display_name | text    | NOT NULL
-#  name         | text    | NOT NULL
-#  ui_name      | text    | NOT NULL
-#  visible      | boolean | NOT NULL
-#  provider     | text    | NOT NULL
-#  project_id   | uuid    |
-#  dns_suffix   | text    |
-#  byoc         | boolean | NOT NULL DEFAULT false
-#  dedicated    | boolean | NOT NULL DEFAULT false
+#  id              | uuid    | PRIMARY KEY
+#  display_name    | text    | NOT NULL
+#  name            | text    | NOT NULL
+#  ui_name         | text    | NOT NULL
+#  visible         | boolean | NOT NULL
+#  provider        | text    | NOT NULL
+#  project_id      | uuid    |
+#  dns_suffix      | text    |
+#  byoc            | boolean | NOT NULL DEFAULT false
+#  dedicated       | boolean | NOT NULL DEFAULT false
+#  service_vm_ipv4 | boolean | NOT NULL DEFAULT true
 # Indexes:
 #  location_pkey                         | PRIMARY KEY btree (id)
 #  location_project_id_display_name_uidx | UNIQUE btree (project_id, display_name)
 #  location_project_id_ui_name_uidx      | UNIQUE btree (project_id, ui_name)
+# Check constraints:
+#  service_vm_ipv4_optional_on_metal_only | (service_vm_ipv4 IS TRUE OR (provider <> ALL (ARRAY['aws'::text, 'gcp'::text])))
 # Foreign key constraints:
 #  location_project_id_fkey | (project_id) REFERENCES project(id)
 #  location_provider_fkey   | (provider) REFERENCES provider(name)

@@ -121,7 +121,8 @@ to all hosts", `Prog::RolloutRhizome`) does this:
 1. It picks one host, with free cores, hugepages, a free IPv4 address
    and the default boot image, from each location named in
    `ROLLOUT_RHIZOME_INITIAL_LOCATION_IDS`, and installs the new rhizome on
-   it.
+   it. The IPv4 address is not needed in a location that has
+   [`service_vm_ipv4` off](locations.md#service-virtual-machines-without-ipv4).
 2. It creates a small test virtual machine on each of those hosts, in the
    project named by `ROLLOUTS_PROJECT_ID`, logs in, installs a package and
    runs a command, then destroys the machine. **Create that project and

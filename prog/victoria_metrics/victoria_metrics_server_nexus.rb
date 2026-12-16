@@ -35,7 +35,7 @@ class Prog::VictoriaMetrics::VictoriaMetricsServerNexus < Prog::Base
         ],
         boot_image: "ubuntu-noble",
         private_subnet_id: vr.private_subnet_id,
-        enable_ip4: true,
+        enable_ip4: vr.location.service_vm_ipv4,
         exclude_host_ids:,
       )
 
@@ -248,7 +248,7 @@ class Prog::VictoriaMetrics::VictoriaMetricsServerNexus < Prog::Base
       root_cert_key = OpenSSL::PKey::EC.new(resource.root_cert_key_2)
     end
 
-    ip_san = (Config.development? || Config.is_e2e) ? ",IP:#{vm.ip4},IP:#{vm.ip6}" : nil
+    ip_san = (Config.development? || Config.is_e2e) ? vm.public_address_records.values.map { ",IP:#{it}" }.join : nil
 
     Util.create_certificate(
       subject: "/C=US/O=Ubicloud/CN=#{resource.ubid} Server Certificate",
