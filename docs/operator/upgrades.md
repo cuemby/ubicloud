@@ -241,7 +241,7 @@ What can and cannot be undone:
 - `prog/rollout_rhizome.rb`, `prog/rollout_boot_image.rb`,
   `prog/rollout_patch.rb`, `prog/rollout_semaphore.rb`,
   `prog/rollout_sshd_config.rb`, `prog/install_rhizome.rb`
-- `prog/download_boot_image.rb:16-30,95-330`
+- `prog/download_boot_image.rb:16-30,95-335`
 - `bin/respirate`, `bin/restarter`, `bin/monitor`, `model/strand.rb:14`
 - `migrate/` (counts of migrations without a `down` block were made with
   `grep -L "down do\|down {" migrate/*.rb`)

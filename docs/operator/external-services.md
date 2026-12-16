@@ -245,7 +245,7 @@ needs more settings, from `GITHUB_RUNNER_SERVICE_PROJECT_ID` onward in
 - `config.rb` (all settings above)
 - `prog/vnet/cert_nexus.rb`, `model/cert.rb`
 - `loader.rb:188-208` (mail), `lib/email_renderer.rb`
-- `prog/download_boot_image.rb:38-90,326-362`, `model/vm_host.rb`
+- `prog/download_boot_image.rb:38-90,332-363`, `model/vm_host.rb`
 - `prog/deleted_record_archiver.rb`, `prog/deleted_record_partitioner.rb`,
   `model/deleted_record.rb`
 - `model/invoice.rb:455-485`, `bin/pry:1-12`
