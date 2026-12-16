@@ -41,6 +41,7 @@ class Project < Sequel::Model
     minio_service_project_id
     monitoring_service_project_id
     parseable_service_project_id
+    postgres_ingress_service_project_id
     postgres_service_project_id
     victoria_metrics_service_project_id
     vm_service_project_id

@@ -619,6 +619,25 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
         ]
       end
 
+      it "uses the addresses of the ingresses for IPv4 and always adds an AAAA record if the location has ingresses" do
+        dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
+        firewall = Firewall.create(name: "#{postgres_resource.ubid}-internal-firewall", project_id: postgres_project.id, location_id:)
+        ingresses = Array.new(2) { create_postgres_ingress(address: "128.0.0.#{it + 1}", state: "healthy") }
+        ingresses.each { Strand.create_with_id(it, prog: "Postgres::PostgresIngressNexus", label: "wait") }
+        ingresses[0].vm.update(ephemeral_net6: "2001:db8::/79")
+        postgres_server
+
+        expect { nx.refresh_dns_record }.to hop("wait")
+
+        expect(dns_zone.records_dataset.where(name: hostname).select_order_map([:type, :data])).to eq [
+          ["A", "128.0.0.1"],
+          ["A", "128.0.0.2"],
+          ["AAAA", postgres_server.vm.ip6_string],
+        ]
+        expect(firewall.firewall_rules.map { it.cidr.to_s }.uniq).to eq ["2001:db8::2/128"]
+        expect(Semaphore.where(strand_id: ingresses.map(&:id), name: "reconfigure").count).to eq 2
+      end
+
       it "does not create public AAAA record if one does not exist" do
         postgres_server
         dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")

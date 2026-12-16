@@ -288,18 +288,11 @@ class Prog::Postgres::PostgresResourceNexus < Prog::Base
     decr_refresh_dns_record
 
     if (dns_zone = postgres_resource.dns_zone)
-      aws = postgres_resource.location.aws?
-      vm = representative_server.vm
       record_name = postgres_resource.hostname
+      public_records = postgres_resource.public_dns_records
       dns_zone.delete_record(record_name:)
-
-      if aws
-        dns_zone.insert_record(record_name:, type: "CNAME", ttl: 10, data: vm.aws_instance.ipv4_dns_name + ".")
-      else
-        dns_zone.insert_record(record_name:, type: "A", ttl: 10, data: vm.ip4_string)
-        unless dns_zone.records_dataset.where(type: "AAAA", name: record_name + ".").empty?
-          dns_zone.insert_record(record_name:, type: "AAAA", ttl: 10, data: vm.ip6_string)
-        end
+      public_records.each do |type, values|
+        values.each { dns_zone.insert_record(record_name:, type: type.to_s, ttl: 10, data: it) }
       end
 
       unless (private_records = postgres_resource.private_dns_records).empty?
@@ -309,6 +302,10 @@ class Prog::Postgres::PostgresResourceNexus < Prog::Base
       end
 
       self.dns_checked_at = Time.now.to_i
+
+      # The ingresses route to the representative server, which may have changed.
+      postgres_resource.sync_ingress_firewall_rules
+      PostgresIngress.incr_reconfigure(PostgresIngress.in_location(postgres_resource.location_id).select(:id))
     end
 
     when_initial_provisioning_set? do

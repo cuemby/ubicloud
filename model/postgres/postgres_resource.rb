@@ -122,13 +122,14 @@ class PostgresResource < Sequel::Model
   end
 
   def hostname
-    if dns_zone
-      return "#{name}.#{hostname_suffix}" if hostname_version == "v1"
+    dns_zone ? dns_hostname : representative_server.vm.ip4_string
+  end
 
-      "#{name}.#{ubid}.#{hostname_suffix}"
-    else
-      representative_server.vm.ip4_string
-    end
+  # The hostname if there is a DNS zone for it
+  def dns_hostname
+    return "#{name}.#{hostname_suffix}" if hostname_version == "v1"
+
+    "#{name}.#{ubid}.#{hostname_suffix}"
   end
 
   def private_hostname
@@ -346,21 +347,33 @@ class PostgresResource < Sequel::Model
     !Semaphore.where(strand_id: servers_dataset.select(:id), name: "recycle").empty?
   end
 
+  # The records that the hostname should have, as values by type. If the location
+  # has ingresses, the A records have the addresses of their hosts, even if the
+  # database has its own IPv4 address.
+  def public_dns_records
+    vm = representative_server.vm
+    return {CNAME: [vm.aws_instance.ipv4_dns_name + "."]} if location.aws?
+
+    ingress_addresses = PostgresIngress.public_ipv4_addresses(location_id)
+    return {A: ingress_addresses, AAAA: [vm.ip6_string].compact} unless ingress_addresses.empty?
+
+    # Without ingresses, the AAAA record is only kept up to date if there is one.
+    has_aaaa_record = !dns_zone.records_dataset.where(type: "AAAA", name: hostname + ".").empty?
+    {A: [vm.ip4_string], AAAA: has_aaaa_record ? [vm.ip6_string] : []}
+  end
+
   # Returns array of any DNS record lookup failures
   def check_all_dns_records
-    return [].freeze unless dns_zone && (vm = representative_server&.vm)
+    return [].freeze unless dns_zone && representative_server&.vm
 
-    record_name = hostname
     nameservers = dns_zone.dns_servers(eager: :vms).flat_map { it.vms.map(&:ip4_string) }
 
     DnsChecker.open(nameservers) do |dns|
-      if location.aws?
-        dns.check(:CNAME, record_name, vm.aws_instance.ipv4_dns_name + ".")
-      else
-        dns.check(:A, record_name, vm.ip4_string)
-
-        unless dns_zone.records_dataset.where(type: "AAAA", name: record_name + ".").empty?
-          dns.check(:AAAA, record_name, vm.ip6_string)
+      public_dns_records.each do |type, values|
+        if values.size > 1
+          dns.check_all(type, hostname, values)
+        else
+          values.each { dns.check(type, hostname, it) }
         end
       end
 
@@ -385,6 +398,24 @@ class PostgresResource < Sequel::Model
     rules = pg_cidrs.flat_map { |cidr| PG_FIREWALL_RULE_PORT_RANGES.map { |port_range| {cidr:, port_range:} } }
     rules += Config.control_plane_outbound_cidrs.map { {cidr: it, port_range: Sequel.pg_range(22..22)} } if mgmt_ssh_via_user_security_group?
     rules
+  end
+
+  INGRESS_FIREWALL_RULE_DESCRIPTION = "Postgres ingress"
+
+  # Let the ingresses of the location connect. They enforce the customer's
+  # firewall rules for the clients behind them.
+  def sync_ingress_firewall_rules
+    return unless (firewall = internal_firewall)
+
+    cidrs = PostgresIngress.database_client_cidrs(location_id)
+    current_rules = firewall.firewall_rules_dataset.where(description: INGRESS_FIREWALL_RULE_DESCRIPTION)
+    return if current_rules.select_map(:cidr).map(&:to_s).uniq.sort == cidrs
+
+    current_rules.destroy
+    cidrs.product(PG_FIREWALL_RULE_PORT_RANGES) do |cidr, port_range|
+      firewall.add_firewall_rule(cidr:, port_range:, description: INGRESS_FIREWALL_RULE_DESCRIPTION)
+    end
+    Vm.incr_update_firewall_rules(servers_dataset.select(:vm_id))
   end
 
   def remove_unneeded_internal_ssh_rules

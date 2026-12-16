@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/postgres_ingress_setup"
+
+fail "expected a URL and a SHA-256 digest, got #{ARGV.length} arguments" unless ARGV.length == 2
+
+PostgresIngressSetup.new.install(*ARGV)

@@ -59,6 +59,7 @@ else
     VictoriaMetricsServer,
     ParseableServer,
     KubernetesNode.eager(:vm, :kubernetes_cluster),
+    PostgresIngress.where(state: %w[healthy unhealthy]),
   ]
   host_attached_types = [
     Vm.exclude(unix_user: "runneradmin").eager(:vm_storage_volumes)
