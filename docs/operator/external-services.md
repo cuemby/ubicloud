@@ -16,8 +16,9 @@ one. Nothing here was tried against live accounts.
 
 The control plane runs its own authoritative DNS servers (Knot, on
 service virtual machines) and writes records to them: ACME challenge
-records, names of customer PostgreSQL servers, load balancers, Kubernetes
-clusters and the service resources. Creating the servers and zones is in
+records, names of customer virtual machines, PostgreSQL servers, load
+balancers, Kubernetes clusters and the service resources. Creating the
+servers and zones is in
 [Region bring-up](region-bring-up.md#service-projects-and-services).
 You also delegate each zone to the servers at your registrar or parent
 zone; that part is outside the control plane.
