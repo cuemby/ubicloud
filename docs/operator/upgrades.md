@@ -169,7 +169,8 @@ them part of every upgrade:
   take the **highest version** in the table for each image name
   (`latest_boot_image_version`), so new hosts need that file in your
   bucket. Upload the new objects before you deploy the code that names them,
-  or hosts you add will stall at the download.
+  or hosts you add will stall at the download. You can add versions of your
+  own with `BOOT_IMAGES_FILE`; see [Boot images](boot-images.md).
 - Existing hosts do not get new versions by themselves. The boot image
   rollout downloads one named image and version to hosts, a few at a time
   (`concurrency`), one location per stage in the order of

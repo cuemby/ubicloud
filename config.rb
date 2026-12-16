@@ -284,6 +284,10 @@ module Config
   optional :pry_audit_secret_key, string, clear: true
   override :pry_audit_retention_years, 6, int
 
+  # A file of additional boot image versions and their SHA-256 checksums,
+  # see lib/boot_image_file.rb
+  optional :boot_images_file, string
+
   # Ubicloud Images (Minio)
   override :ubicloud_images_bucket_name, "ubicloud-images", string
   optional :ubicloud_images_blob_storage_endpoint, string

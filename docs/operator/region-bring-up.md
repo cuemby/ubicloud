@@ -141,7 +141,8 @@ downloads *all* boot images, including the Ubuntu and Debian ones, from an
 S3-compatible bucket you must provide, with presigned URLs, and refuses
 images whose version and SHA-256 are not in the table in
 `prog/download_boot_image.rb` (`download_from_blob_storage?` and
-`sha256sum`). Without the bucket, host setup stalls at the download. See
+`sha256sum`) or in your own [boot images file](boot-images.md). Without the
+bucket, host setup stalls at the download. See
 [External services](external-services.md#s3-compatible-buckets) for the
 settings and the object naming. The exceptions are the
 `custom_url:` option of `VmHost#download_boot_image`, which fetches an

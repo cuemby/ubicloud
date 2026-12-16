@@ -154,14 +154,14 @@ distribution's public mirror. The object key is
 `img` for Ubuntu, `qcow2` for AlmaLinux and `raw` for the rest (AI model
 images have no architecture part). The set of image names and versions the
 control plane will accept, with a SHA-256 for each, is
-`BOOT_IMAGE_SHA256` in `prog/download_boot_image.rb`; a version not in that
-table is refused in production. So an operator has to put those exact
-files, with those names, in a bucket they run, and set the four settings,
-before any host can be set up. The files can be fetched from the
-distribution mirrors named in `Prog::DownloadBootImage.upstream_url`, then
-checked against the table and uploaded under the keys above; this was not
-tried here. The settings are named for Cloudflare R2, but the client is
-a generic S3 client with region `auto`.
+`BOOT_IMAGE_SHA256` in `prog/download_boot_image.rb`, plus the versions in
+the file `BOOT_IMAGES_FILE` names, if it is set; any other version is
+refused in production. So an operator has to put those exact files, with
+those names, in a bucket they run, and set the four settings, before any
+host can be set up. [Boot images](boot-images.md) describes how to build or
+copy the images, upload them and register your own versions. The settings
+are named for Cloudflare R2, but the client is a generic S3 client with
+region `auto`.
 
 `VmHost#download_boot_image(name, version:, custom_url:)` is the escape
 hatch: it takes any URL, but the SHA-256 for that name and version must
