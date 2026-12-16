@@ -28,6 +28,8 @@ a running cloud.
 - [Region bring-up](region-bring-up.md): host requirements, providers,
   adding a location and hosts, the per-region service projects, and spread
   rules.
+- [Boot images](boot-images.md): building the PostgreSQL image, copying the
+  Ubuntu images, and registering your own image versions.
 - [Postgres ingress](postgres-ingress.md): letting clients without IPv6
   connect to PostgreSQL databases through the hosts' IPv4 addresses.
 - [External services](external-services.md): DNS zones, ACME, SMTP,

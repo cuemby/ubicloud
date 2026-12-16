@@ -18,7 +18,8 @@ on any of this.
 | Customer PostgreSQL databases: base backups and write-ahead log | A MinIO cluster in the same location, per database a bucket named after the database's backup timeline | The control plane takes them; **you** must keep the MinIO cluster itself safe |
 | Customer virtual machine disks | The local disks of the host that runs the virtual machine | **No one**. See below |
 | MinIO, VictoriaMetrics, Parseable, DNS servers | Service virtual machines in your regions | Not backed up. Metrics and logs are rebuilt by collection; the DNS zone content lives in the control-plane database, which is where DNS servers are inferred to be rebuilt from |
-| Boot image bucket | Your object storage | You. The files can be fetched again from their upstream mirrors |
+| Boot image bucket | Your object storage | **You**, for the [images you built](boot-images.md#build-the-postgresql-image). Unchanged copies of distribution images can be fetched again from their upstream mirrors, while those keep the release |
+| Boot images file, if `BOOT_IMAGES_FILE` is set | Your deployment files | **You** |
 | Invoice PDFs | Your object storage, if billing is on | **You** |
 | Archive of deleted records | Your object storage, if configured | **You**; see [External services](external-services.md#deleted-records) |
 | Console audit trail | Your object storage, if `PRY_AUDIT_BUCKET` is set | Write-once by design: S3 Object Lock in compliance mode (`bin/pry`) |

@@ -92,6 +92,7 @@ class Prog::DownloadBootImage < Prog::Base
     end
   end
 
+  # BOOT_IMAGES_FILE can add versions to this table, see BootImageFile.
   BOOT_IMAGE_SHA256 = {
     "ubuntu-resolute" => {
       "x64" => {
@@ -328,7 +329,7 @@ class Prog::DownloadBootImage < Prog::Base
         "20261207.1-nvidia-620.70.06" => "339708b719c8b58c071ce4c6e269eea472bbd2181efb56dc405ed15cb1976f6b",
       },
     },
-  }.each_value do |archs|
+  }.then { BootImageFile.merge(it, Config.boot_images_file) }.each_value do |archs|
     archs.each_value(&:freeze)
     archs.freeze
   end.freeze
