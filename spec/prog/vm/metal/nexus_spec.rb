@@ -51,6 +51,14 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       state: "active")
   }
 
+  def enable_hostnames
+    dns_project = Project.create(name: "dns")
+    allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+    zone = DnsZone.create(project_id: dns_project.id, name: "vm.example.com")
+    Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")
+    zone
+  end
+
   def create_load_balancer
     lb = LoadBalancer.create(name: "test-lb", private_subnet_id: private_subnet.id, project_id: project.id, health_check_endpoint: "/up")
     LoadBalancerVm.create(load_balancer_id: lb.id, vm_id: vm.id)
@@ -1220,6 +1228,20 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       expect(vm.provisioned_at).to be_within(10).of(Time.now)
     end
 
+    it "adds the DNS records of the VM once it is sshable" do
+      zone = enable_hostnames
+      vm.update(allocated_at: Time.now - 100, ephemeral_net6: "2001:db8::/64")
+      add_ipv4_to_vm(vm, "10.0.0.1")
+      expect(Socket).to receive(:tcp).and_raise Errno::ECONNREFUSED
+      expect { nx.wait_sshable }.to nap(1)
+      expect(zone.records_dataset).to be_empty
+
+      expect(Socket).to receive(:tcp)
+      expect { nx.wait_sshable }.to hop("wait")
+      name = "dummy-vm.#{vm.ubid}.vm.example.com."
+      expect(zone.records_dataset.select_order_map([:type, :name, :data])).to eq [["A", name, "10.0.0.1"], ["AAAA", name, "2001:db8::2"]]
+    end
+
     it "skips a check if ipv4 is not enabled" do
       vm.update(allocated_at: Time.now - 100)
       expect(vm.ip4).to be_nil
@@ -1801,6 +1823,16 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       child.update(lease: Time.now + 60)
       expect { nx.destroy }.to nap(10)
       expect(vm.display_state).not_to eq("deleting")
+    end
+
+    it "deletes the DNS records of the VM" do
+      zone = enable_hostnames
+      vm.update(ephemeral_net6: "2001:db8::/64", provisioned_at: Time.now)
+      vm.rewrite_dns_records
+      expect(sshable).to receive(:_cmd).at_least(:once)
+
+      expect { nx.destroy }.to hop("destroy_slice")
+      expect(zone.records_dataset.where(:tombstoned).select_map([:name, :data])).to eq [["dummy-vm.#{vm.ubid}.vm.example.com.", "2001:db8::2"]]
     end
 
     it "absorbs an already deleted errors as a success" do

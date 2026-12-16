@@ -92,6 +92,20 @@ RSpec.describe Prog::Vm::Metal::MoveVm do
       expect { described_class.assemble(vm, vm_host) }.to raise_error(RuntimeError, "VmHost does not have sufficient space for the Vm")
     end
 
+    it "renames the DNS records of the old vm" do
+      dns_project = Project.create(name: "dns")
+      allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+      zone = DnsZone.create(project_id: dns_project.id, name: "vm.example.com")
+      Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")
+      vm.update(provisioned_at: Time.now, ephemeral_net6: "2001:db8::/64")
+      vm.rewrite_dns_records
+      vm_host
+
+      described_class.assemble(vm, vm_host)
+      expect(zone.records_dataset.where(:tombstoned).select_map(:name)).to eq ["old-vm.#{vm.ubid}.vm.example.com."]
+      expect(zone.records_dataset.exclude(name: "old-vm.#{vm.ubid}.vm.example.com.").select_map([:name, :tombstoned])).to eq [["#{vm.name}.#{vm.ubid}.vm.example.com.", false]]
+    end
+
     it "creates a remote storage server, renames the old vm, creates a new vm, and creates a MoveVm strand" do
       old_volume = vm.vm_storage_volumes.first
       vm_host

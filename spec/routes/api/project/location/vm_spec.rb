@@ -463,6 +463,25 @@ RSpec.describe Clover, "vm" do
       expect(last_response.status).to eq(200)
     end
 
+    describe "rename" do
+      it "renames the VM and its DNS records" do
+        dns_project = Project.create(name: "dns")
+        allow(Config).to receive_messages(vm_service_hostname: "vm.example.com", vm_service_project_id: dns_project.id)
+        zone = DnsZone.create(project_id: dns_project.id, name: "vm.example.com")
+        Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")
+        vm.update(provisioned_at: Time.now, ephemeral_net6: "2001:db8::/64")
+        vm.rewrite_dns_records
+        old_hostname = vm.hostname
+
+        post "/project/#{project.ubid}/location/#{vm.display_location}/vm/#{vm.name}/rename", {name: "new-name"}.to_json
+
+        expect(last_response.status).to eq(200)
+        expect(JSON.parse(last_response.body)).to include("name" => "new-name", "hostname" => "new-name.#{vm.ubid}.vm.example.com")
+        expect(zone.records_dataset.where(:tombstoned).select_map(:name)).to eq ["#{old_hostname}."]
+        expect(zone.records_dataset.where(name: "new-name.#{vm.ubid}.vm.example.com.").select_map([:type, :data, :tombstoned])).to eq [["AAAA", "2001:db8::2", false]]
+      end
+    end
+
     describe "show" do
       it "success" do
         get "/project/#{project.ubid}/location/#{vm.display_location}/vm/#{vm.name}"

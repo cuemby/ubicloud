@@ -28,7 +28,7 @@ Capybara.default_selector = :css
 Capybara.default_driver = :cuprite
 Capybara.default_max_wait_time = 5
 Capybara.register_driver(:cuprite) do |app|
-  Capybara::Cuprite::Driver.new(app, window_size: [1600, 1000], browser_options: {timeout: 15}, base_url: BASE_URL)
+  Capybara::Cuprite::Driver.new(app, window_size: [1600, 1000], browser_options: {timeout: 15}, process_timeout: 60, base_url: BASE_URL)
 end
 
 # The application loads third-party libraries from a CDN. Each test uses a

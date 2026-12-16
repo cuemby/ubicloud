@@ -16,8 +16,9 @@ one. Nothing here was tried against live accounts.
 
 The control plane runs its own authoritative DNS servers (Knot, on
 service virtual machines) and writes records to them: ACME challenge
-records, names of customer PostgreSQL servers, load balancers, Kubernetes
-clusters and the service resources. Creating the servers and zones is in
+records, names of customer virtual machines, PostgreSQL servers, load
+balancers, Kubernetes clusters and the service resources. Creating the
+servers and zones is in
 [Region bring-up](region-bring-up.md#service-projects-and-services).
 You also delegate each zone to the servers at your registrar or parent
 zone; that part is outside the control plane.
@@ -28,11 +29,12 @@ zone; that part is outside the control plane.
 | `POSTGRES_SERVICE_HOSTNAME` | `postgres.ubicloud.com` | The same, for resources created with the older scheme |
 | `POSTGRES_HOSTNAME_VERSION_DEFAULT` | `v3` | Which of the two new PostgreSQL resources use |
 | `LOAD_BALANCER_SERVICE_HOSTNAME`, `_V2` | unset | Load balancer names (`_V2` defaults to the first) |
+| `VM_SERVICE_HOSTNAME` | unset | Virtual machine names; see [below](#names-of-virtual-machines) |
 | `KUBERNETES_SERVICE_HOSTNAME`, `_V2` | unset | Kubernetes cluster names |
 | `MINIO_HOST_NAME`, `VICTORIA_METRICS_HOST_NAME`, `PARSEABLE_HOST_NAME` | `minio.ubicloud.com`, `metrics.ubicloud.com`, `logs.ubicloud.com` | Names of the service clusters. A zone with exactly this name in the service's project makes the service register itself and get a publicly trusted certificate |
 | `INFERENCE_DNS_ZONE` | `ai.ubicloud.com` | Inference endpoints; leave alone unless you run them |
 
-All of these default to names the upstream project controls. A control
+The defaults are names the upstream project controls. A control
 plane that leaves them as they are will try to use names it does not own.
 Set every one you use, and create the zone in the matching service
 project (`DNS_SERVICE_PROJECT_ID`, `POSTGRES_SERVICE_PROJECT_ID`,
@@ -42,7 +44,32 @@ Without a zone, most things still work by address: PostgreSQL customers
 get the server's IPv4 address as their host (`PostgresResource#hostname`),
 and the service clusters use certificates from their own private
 authority. What does need a zone is anything signed by a public CA: see
-the next section.
+[ACME certificates](#acme-certificates).
+
+### Names of virtual machines
+
+With `VM_SERVICE_HOSTNAME` set, for example to `vm.example.com`, each
+customer virtual machine is called `<name>.<id>.vm.example.com`. The API,
+`ubi vm show` and the console show the name, and the console uses it in
+the SSH command. It is off by default.
+
+To turn it on, create a zone with exactly that name in the project named
+by `VM_SERVICE_PROJECT_ID`, then set both and restart the processes. The
+names are shown as soon as the first one is set, whether or not the zone
+exists.
+
+- The control plane adds an AAAA record, and an A record if the machine
+  has a public IPv4 address, when the machine is ready. It updates them
+  when the machine is renamed or gets a new IPv6 address, and deletes them
+  with the machine.
+- Machines that are already running get their records when you run this
+  once from `bin/pry`:
+  `Vm.exclude(provisioned_at: nil).all(&:rewrite_dns_records)`
+- Moving a machine to another host gives it a new ID, and so a new name.
+- The records are public: anyone who knows the name of a machine can look
+  up its addresses.
+- Machines in the service projects, such as PostgreSQL servers and GitHub
+  Actions runners, don't get a name.
 
 ## ACME certificates
 

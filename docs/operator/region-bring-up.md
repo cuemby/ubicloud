@@ -241,7 +241,7 @@ so it needs a working host there.
 
 | Service | Setting | Needed for | How to create |
 | --- | --- | --- | --- |
-| DNS servers (Knot) | `DNS_SERVICE_PROJECT_ID` | Authoritative DNS for the zones the cloud manages: ACME challenges, customer PostgreSQL host names, load balancers, Kubernetes, service host names | `DnsServer.create(name: "ns1.example.com")`, `DnsZone.create(name:, project_id:, neg_ttl: 30, last_purged_at: Time.now)`, `zone.add_dns_server(server)`, `Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")`, `Prog::DnsZone::SetupDnsServerVm.assemble(server, location_id:)`. Then delegate the zone to the server's addresses at your registrar. The pattern is the one in `prog/test/dns_zone.rb` |
+| DNS servers (Knot) | `DNS_SERVICE_PROJECT_ID` | Authoritative DNS for the zones the cloud manages: ACME challenges, customer PostgreSQL host names, virtual machines, load balancers, Kubernetes, service host names | `DnsServer.create(name: "ns1.example.com")`, `DnsZone.create(name:, project_id:, neg_ttl: 30, last_purged_at: Time.now)`, `zone.add_dns_server(server)`, `Strand.create_with_id(zone, prog: "DnsZone::DnsZoneNexus", label: "wait")`, `Prog::DnsZone::SetupDnsServerVm.assemble(server, location_id:)`. Then delegate the zone to the server's addresses at your registrar. The pattern is the one in `prog/test/dns_zone.rb` |
 | VictoriaMetrics | `VICTORIA_METRICS_SERVICE_PROJECT_ID`, `MONITORING_SERVICE_PROJECT_ID` | Stores metrics from hosts and resources, and the packet-loss check reads it | `Prog::VictoriaMetrics::VictoriaMetricsResourceNexus.assemble(project_id, name, location_id, admin_user, vm_size, storage_size_gib)` |
 | MinIO | `MINIO_SERVICE_PROJECT_ID`, optionally `POSTGRES_SERVICE_PROJECT_ID` | Backups and write-ahead log of customer PostgreSQL, one cluster per location | `Prog::Minio::MinioClusterNexus.assemble(project_id, cluster_name, location_id, admin_user, storage_size_gib, pool_count, server_count, drive_count, vm_size)` |
 | Parseable (optional) | `PARSEABLE_SERVICE_PROJECT_ID` | Log storage for PostgreSQL servers | `Prog::Parseable::ParseableResourceNexus.assemble(project_id:, name:, location_id:, admin_user:, vm_size:, storage_size_gib:)` |
@@ -283,7 +283,8 @@ Notes, each from the code:
 
 Services for GitHub Actions runners, Kubernetes, inference endpoints and
 load balancers have their own `..._SERVICE_PROJECT_ID` settings and are
-not covered by this set of pages.
+not covered by this set of pages. For `VM_SERVICE_PROJECT_ID`, see
+[Names of virtual machines](external-services.md#names-of-virtual-machines).
 
 ## Spread rules
 

@@ -83,6 +83,42 @@ class Vm < Sequel::Model
     "/location/#{display_location}/vm/#{name}"
   end
 
+  # The service projects' own VMs don't get a hostname: the services they run
+  # have names already, and runners are too short-lived to be worth one.
+  def hostname
+    return unless (domain = Config.vm_service_hostname)
+    return if project_id == Config.vm_pool_project_id || Project.service_project?(project_id)
+
+    "#{name}.#{ubid}.#{domain}"
+  end
+
+  def dns_zone
+    DnsZone[project_id: Config.vm_service_project_id, name: Config.vm_service_hostname] if hostname
+  end
+
+  # Make the DNS records match the current name and addresses. Does nothing
+  # while the VM is being provisioned or deleted.
+  def rewrite_dns_records
+    return unless (zone = dns_zone)
+
+    DB.transaction do
+      # A rename can run concurrently with provisioning and deletion.
+      lock!
+      next if provisioned_at.nil? || self[:display_state] == "deleting"
+
+      delete_dns_records(zone)
+      {"AAAA" => ip6_string, "A" => ip4_string}.compact.each do |type, data|
+        zone.insert_record(record_name: hostname, type:, ttl: 10, data:)
+      end
+    end
+  end
+
+  # The records are found by the ID of the VM and not by its hostname, so that
+  # no record outlives the VM, whatever it was named before.
+  def delete_dns_records(zone = dns_zone)
+    zone&.delete_records_under("#{ubid}.#{zone.name}")
+  end
+
   def admin_ssh_user
     sshable.unix_user
   end
