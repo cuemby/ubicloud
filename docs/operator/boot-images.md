@@ -157,14 +157,19 @@ Put quotes around versions and checksums, because YAML reads some of them as
 numbers otherwise. Then set `BOOT_IMAGES_FILE` to the path of the file for
 all control-plane processes, and restart them.
 
-The entries are added to the versions in the code. An entry for a version
-that is also in the code replaces its checksum. Without `BOOT_IMAGES_FILE`,
-only the versions in the code are accepted.
+The entries are added to the versions in the code. The file cannot change
+the checksum of a version that is also in the code: an entry for such a
+version must have the same checksum. Without `BOOT_IMAGES_FILE`, only the
+versions in the code are accepted.
+
+Write each image name once, each architecture once per image, and each
+version once per architecture. For example, put `x64` and `arm64` under the
+same `postgres-ubuntu-2604`.
 
 The file is read once, when a process starts. In production, a process
-refuses to start if the file is missing or has a mistake, such as an unknown
-architecture or a checksum that is not 64 hexadecimal digits. The error
-begins with `invalid boot images file`.
+refuses to start if the file is missing or has a mistake, such as a repeated
+key, an unknown architecture or a checksum that is not 64 hexadecimal
+digits. The error begins with `invalid boot images file`.
 
 **The latest version must be in your bucket.** When no version is given, a
 host downloads the highest version of the image in the code and the file

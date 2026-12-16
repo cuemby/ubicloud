@@ -43,9 +43,15 @@ RSpec.describe BootImageFile do
       expect(table["postgres-ubuntu-2604"]).to eq("x64" => {"20260101.1.0" => other_sha})
     end
 
-    it "replaces the checksum of a version already in the table" do
+    it "refuses a different checksum for a version already in the table" do
       with_file({"ubuntu-noble" => {"x64" => {"20260101" => sha}}}.to_json) do |path|
-        expect(described_class.merge(table, path).dig("ubuntu-noble", "x64")).to eq("20260101" => sha)
+        expect { described_class.merge(table, path) }.to raise_error(RuntimeError, "invalid boot images file #{path}: ubuntu-noble x64 20260101 is already in the code with a different SHA-256 checksum")
+      end
+    end
+
+    it "accepts the same checksum, in any case, for a version already in the table" do
+      with_file({"ubuntu-noble" => {"x64" => {"20260101" => other_sha.upcase}}}.to_json) do |path|
+        expect(described_class.merge(table, path)).to eq table
       end
     end
 
@@ -81,6 +87,14 @@ RSpec.describe BootImageFile do
       "a: {x64: {}}\n" => "a x64 must be a non-empty mapping",
       "a: {x64: {20260201: \"#{sha}\"}}\n" => "a x64 has an invalid version 20260201, must be a quoted string",
       "a: {x64: {\"1/2\": \"#{sha}\"}}\n" => "a x64 has an invalid version \"1/2\", must be a quoted string",
+      "a:\n  x64: {\"1\": \"#{sha}\"}\na:\n  arm64: {\"1\": \"#{sha}\"}\n" => "the key \"a\" is repeated",
+      "a:\n  x64: {\"1\": \"#{sha}\"}\n  x64: {\"2\": \"#{sha}\"}\n" => "the key \"x64\" is repeated",
+      "a:\n  x64:\n    \"1\": \"#{sha}\"\n    '1': \"#{"b" * 64}\"\n" => "the key \"1\" is repeated",
+      "{\"a\": {\"x64\": {\"1\": \"#{sha}\"}}, \"a\": {\"arm64\": {\"1\": \"#{sha}\"}}}" => "the key \"a\" is repeated",
+      "{\"a\": {\"x64\": {\"1\": \"#{sha}\"}, \"x64\": {\"2\": \"#{sha}\"}}}" => "the key \"x64\" is repeated",
+      "{\"a\": {\"x64\": {\"1\": \"#{sha}\", \"1\": \"#{sha}\"}}}" => "the key \"1\" is repeated",
+      "a: {x64: {\"1\": \"#{sha}\"}, <<: {x64: {\"2\": \"#{sha}\"}}}\n" => "merge keys (<<) are not supported",
+      "a: {x64: {\"1\": \"#{sha}\"}}\n---\nb: {x64: {\"1\": \"#{sha}\"}}\n" => "the file must have only one YAML document",
       "a: {x64: {\"1\": 5}}\n" => "a x64 1 has an invalid SHA-256 checksum, must be a quoted string of 64 hexadecimal digits",
       "a: {x64: {\"1\": \"#{sha}a\"}}\n" => "a x64 1 has an invalid SHA-256 checksum, must be a quoted string of 64 hexadecimal digits",
       "a: {x64: {\"1\": \"#{"g" * 64}\"}}\n" => "a x64 1 has an invalid SHA-256 checksum, must be a quoted string of 64 hexadecimal digits",
