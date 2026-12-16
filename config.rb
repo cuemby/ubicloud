@@ -262,6 +262,15 @@ module Config
   override :gcp_postgres_mgmt_iap, false, bool
   override :postgres_internal_firewall_cidrs, "", array(string)
 
+  # Postgres ingress: lets clients without IPv6 connect to databases through the
+  # IPv4 addresses that hosts share
+  optional :postgres_ingress_service_project_id, uuid
+  override :postgres_ingress_vm_size, "burstable-2", string
+  # Where VMs download the compiled postgres-ingress/ from
+  optional :postgres_ingress_binary_url, string
+  optional :postgres_ingress_binary_sha256, match?(/\A[0-9a-f]{64}\z/)
+  override :postgres_ingress_max_connections_per_client, 500, int
+
   # Logging
   optional :database_logger_level, string
   optional :ingest_key, string, clear: true

@@ -1,0 +1,56 @@
+name: postgres-ingress CI (GitHub-hosted runners)
+
+# Tests the Go program in postgres-ingress/. Unlike the other hosted workflows,
+# this one has no counterpart to keep in sync with.
+# The runner label can be changed with the CI_RUNNER repository variable.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'postgres-ingress/**'
+      - '.github/workflows/hosted-postgres-ingress-ci.yml'
+  pull_request:
+    paths:
+      - 'postgres-ingress/**'
+      - '.github/workflows/hosted-postgres-ingress-ci.yml'
+
+jobs:
+  postgres-ingress-ci:
+    if: github.repository != 'ubicloud/ubicloud'
+    name: postgres-ingress CI
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: 'postgres-ingress/go.mod'
+        # There are no dependencies to cache.
+        cache: false
+
+    - name: Run tests
+      run: cd postgres-ingress && go test -race -cover ./...
+
+    - name: Run go fmt and check it makes no changes
+      run: cd postgres-ingress && go fmt ./... && git diff --stat --exit-code
+
+    - name: Build the static binary
+      run: cd postgres-ingress && CGO_ENABLED=0 go build -trimpath -o /tmp/postgres-ingress .
+
+    - name: Run golangci-lint
+      uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      with:
+        version: v2.1.5
+        working-directory: postgres-ingress

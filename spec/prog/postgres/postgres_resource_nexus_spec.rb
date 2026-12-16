@@ -619,6 +619,25 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
         ]
       end
 
+      it "uses the addresses of the ingresses for IPv4 and always adds an AAAA record if the location has ingresses" do
+        dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
+        firewall = Firewall.create(name: "#{postgres_resource.ubid}-internal-firewall", project_id: postgres_project.id, location_id:)
+        ingresses = Array.new(2) { create_postgres_ingress(address: "128.0.0.#{it + 1}", state: "healthy") }
+        ingresses.each { Strand.create_with_id(it, prog: "Postgres::PostgresIngressNexus", label: "wait") }
+        ingresses[0].vm.update(ephemeral_net6: "2001:db8::/79")
+        postgres_server
+
+        expect { nx.refresh_dns_record }.to hop("wait")
+
+        expect(dns_zone.records_dataset.where(name: hostname).select_order_map([:type, :data])).to eq [
+          ["A", "128.0.0.1"],
+          ["A", "128.0.0.2"],
+          ["AAAA", postgres_server.vm.ip6_string],
+        ]
+        expect(firewall.firewall_rules.map { it.cidr.to_s }.uniq).to eq ["2001:db8::2/128"]
+        expect(Semaphore.where(strand_id: ingresses.map(&:id), name: "reconfigure").count).to eq 2
+      end
+
       it "does not create public AAAA record if one does not exist" do
         postgres_server
         dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
@@ -1159,15 +1178,15 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
       end
 
       def expect_dns_checks(times: 1)
-        expect(checker).to receive(:check).with(:A, postgres_resource.hostname, vm.ip4_string).exactly(times).times
-        expect(checker).to receive(:check).with(:AAAA, postgres_resource.hostname, vm.ip6_string).exactly(times).times
-        expect(checker).to receive(:check).with(:A, postgres_resource.private_hostname, vm.private_ipv4_string).exactly(times).times
-        expect(checker).to receive(:check).with(:AAAA, postgres_resource.private_hostname, vm.private_ipv6_string).exactly(times).times
+        expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, [vm.ip4_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, [vm.ip6_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [vm.private_ipv4_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [vm.private_ipv6_string]).exactly(times).times
       end
 
       it "does not check dns records if they were recently checked" do
         refresh_frame(nx, new_values: {"dns_checked_at" => (Time.now - 270).to_i})
-        expect(checker).not_to receive(:check)
+        expect(checker).not_to receive(:check_all)
         expect { nx.wait }.to nap(30)
       end
 
@@ -1179,7 +1198,7 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
 
       it "checks dns records and pages if they don't match, resolving page when they match again" do
         expect_dns_checks(times: 2)
-        checker.failures << {type: :A, record_name: postgres_resource.hostname, expected_value: vm.ip4_string, actual_value: "1.2.3.4"}
+        checker.failures << {type: :A, record_name: postgres_resource.hostname, expected_values: [vm.ip4_string], actual_values: ["1.2.3.4"]}
         expect { nx.wait }.to nap(30)
         expect(Page.count).to eq 1
         page = Page.first
@@ -1188,8 +1207,8 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
           "dns_failures" => [{
             "type" => "A",
             "record_name" => postgres_resource.hostname,
-            "actual_value" => "1.2.3.4",
-            "expected_value" => vm.ip4_string,
+            "actual_values" => ["1.2.3.4"],
+            "expected_values" => [vm.ip4_string],
           }],
           "related_resources" => [postgres_resource.ubid],
         })

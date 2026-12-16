@@ -39,8 +39,9 @@ not say what is safe, the text calls it guidance.
    database restored from a recent backup. `STAGING=true`
    marks it as staging: it changes the prompt of `bin/pry` and stops the
    control plane sending customers the PostgreSQL failover notifications
-   (`bin/pry`, `model/postgres/postgres_resource.rb:802`). A staging control plane with no hosts
-   tests the migrations and the application, but not the host software.
+   (`bin/pry`, `PostgresResource#send_failover_notification`). A staging
+   control plane with no hosts tests the migrations and the application,
+   but not the host software.
 4. **Check that nothing is in flight that you care about.** The admin site's
    strand lists show running workflows; the pages list shows open problems.
    Upgrading with open pages is fine but makes it harder to tell old

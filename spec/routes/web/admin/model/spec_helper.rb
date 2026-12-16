@@ -638,6 +638,11 @@ module AdminModelSpecHelper
       )
     end
 
+    def create_postgres_ingress
+      vm = Prog::Vm::Nexus.assemble_with_sshable(Project.create(name: "test-project").id, name: "vm-ingress").subject
+      PostgresIngress.create(vm_host_id: create_vm_host.id, vm_id: vm.id)
+    end
+
     def create_parseable_server
       pr = create_parseable_resource
       vm = Prog::Vm::Nexus.assemble_with_sshable(pr.project_id, name: "vm-parseable", private_subnet_id: pr.private_subnet_id).subject

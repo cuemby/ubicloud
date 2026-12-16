@@ -55,6 +55,16 @@ module PostgresTestHelpers
     Strand.create_with_id(s, prog: "Postgres::PostgresServerNexus", label: "start")
     s
   end
+
+  # An ingress on its own host, which shares the given address
+  def create_postgres_ingress(address:, state: "new", location_id: Location::HETZNER_FSN1_ID)
+    vm_host = create_vm_host(location_id:, shared_ipv4_enabled: true)
+    AssignedHostAddress.create(ip: address, address_id: Address.create(cidr: address, routed_to_host_id: vm_host.id).id, host_id: vm_host.id)
+    project = Project.create(name: "ingress-project")
+    vm = Prog::Vm::Nexus.assemble_with_sshable(project.id, location_id:).subject
+    vm.update(vm_host_id: vm_host.id)
+    PostgresIngress.create(vm_host_id: vm_host.id, vm_id: vm.id, state:)
+  end
 end
 
 RSpec.configure do |config|

@@ -1642,6 +1642,42 @@ RSpec.describe PostgresResource do
     expect(postgres_resource.target_server_count).to eq(3)
   end
 
+  describe "#sync_ingress_firewall_rules" do
+    let(:server) { create_postgres_server(resource: postgres_resource) }
+    let(:ingress) { create_postgres_ingress(address: "128.0.0.1") }
+
+    def ingress_rules
+      postgres_resource.internal_firewall.firewall_rules_dataset
+        .where(description: "Postgres ingress").all.map { [it.cidr.to_s, it.port_range.begin] }.sort
+    end
+
+    def firewall_update_count
+      Semaphore.where(strand_id: server.vm_id, name: "update_firewall_rules").count
+    end
+
+    before do
+      allow(Config).to receive(:postgres_service_project_id).and_return(project.id)
+      postgres_resource.internal_firewall.add_firewall_rule(cidr: "10.0.0.0/8", port_range: 5432..5432)
+      server
+    end
+
+    it "does nothing if the location has no ingress" do
+      expect { postgres_resource.sync_ingress_firewall_rules }.not_to change { firewall_update_count }
+      expect(postgres_resource.internal_firewall.firewall_rules.map { it.cidr.to_s }).to eq ["10.0.0.0/8"]
+    end
+
+    it "follows the ingresses of the location and keeps other rules" do
+      ingress.vm.update(ephemeral_net6: "2001:db8::/79")
+      expect { postgres_resource.sync_ingress_firewall_rules }.to change { firewall_update_count }.by(1)
+      expect(ingress_rules).to eq [["2001:db8::2/128", 5432], ["2001:db8::2/128", 6432]]
+      expect { postgres_resource.sync_ingress_firewall_rules }.not_to change { firewall_update_count }
+
+      ingress.destroy
+      expect { postgres_resource.sync_ingress_firewall_rules }.to change { firewall_update_count }.by(1)
+      expect(postgres_resource.internal_firewall.firewall_rules.map { it.cidr.to_s }).to eq ["10.0.0.0/8"]
+    end
+  end
+
   describe "check_all_dns_records" do
     let(:dns_zone) { DnsZone.create(project_id: project.id, name: "pg.example.com") }
 
@@ -1706,25 +1742,57 @@ RSpec.describe PostgresResource do
           # AAAA not added by default, need to add it
           postgres_resource.dns_zone.insert_record(type: "AAAA", record_name: postgres_resource.hostname, data: "fe80::2", ttl: 30)
 
-          expect(checker).to receive(:check).with(:A, postgres_resource.hostname, "10.1.2.3")
-          expect(checker).to receive(:check).with(:AAAA, postgres_resource.hostname, "fe80::2")
-          expect(checker).to receive(:check).with(:A, postgres_resource.private_hostname, postgres_resource.representative_server.vm.private_ipv4_string)
-          expect(checker).to receive(:check).with(:AAAA, postgres_resource.private_hostname, postgres_resource.representative_server.vm.private_ipv6_string)
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, ["10.1.2.3"])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, ["fe80::2"])
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv6_string])
           expect(postgres_resource.check_all_dns_records).to eq []
+        end
+
+        it "resolves the A records of all ingresses of the location" do
+          create_postgres_ingress(address: "128.0.0.1", state: "healthy")
+          create_postgres_ingress(address: "128.0.0.2", state: "healthy")
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, ["128.0.0.1", "128.0.0.2"])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, ["fe80::2"])
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv6_string])
+          expect(postgres_resource.check_all_dns_records).to eq []
+        end
+
+        it "reports an address that was removed but is still resolved" do
+          create_postgres_ingress(address: "128.0.0.1", state: "healthy")
+          create_postgres_ingress(address: "128.0.0.2", state: "unhealthy")
+          vm = postgres_resource.representative_server.vm
+          resolver = instance_double(Resolv::DNS)
+          checker.instance_variable_set(:@resolver, resolver)
+          {
+            [postgres_resource.hostname, "A"] => ["128.0.0.1", "128.0.0.2"],
+            [postgres_resource.hostname, "AAAA"] => ["fe80::2"],
+            [postgres_resource.private_hostname, "A"] => [vm.private_ipv4_string, "10.9.9.9"],
+            [postgres_resource.private_hostname, "AAAA"] => [vm.private_ipv6_string],
+          }.each do |(name, type), addresses|
+            typeclass = Resolv::DNS::Resource::IN.const_get(type)
+            expect(resolver).to receive(:getresources).with(name, typeclass).and_return(addresses.map { typeclass.new(it) })
+          end
+
+          expect(postgres_resource.check_all_dns_records).to eq [
+            {type: :A, record_name: postgres_resource.hostname, expected_values: ["128.0.0.1"], actual_values: ["128.0.0.1", "128.0.0.2"]},
+            {type: :A, record_name: postgres_resource.private_hostname, expected_values: [vm.private_ipv4_string], actual_values: [vm.private_ipv4_string, "10.9.9.9"]},
+          ]
         end
 
         it "resolves A records but no private AAAA record for GCP databases" do
           postgres_resource.update(location_id: Location[name: "gcp-us-central1"].id)
-          expect(checker).to receive(:check).with(:A, postgres_resource.hostname, "10.1.2.3")
-          expect(checker).to receive(:check).with(:A, postgres_resource.private_hostname, postgres_resource.representative_server.vm.private_ipv4_string)
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, ["10.1.2.3"])
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
           expect(postgres_resource.check_all_dns_records).to eq []
         end
 
         it "does not attempt to resolve AAAA public record for old metal databases lacking one" do
           postgres_resource.update(created_at: Time.utc(2025))
-          expect(checker).to receive(:check).with(:A, postgres_resource.hostname, "10.1.2.3")
-          expect(checker).to receive(:check).with(:A, postgres_resource.private_hostname, postgres_resource.representative_server.vm.private_ipv4_string)
-          expect(checker).to receive(:check).with(:AAAA, postgres_resource.private_hostname, postgres_resource.representative_server.vm.private_ipv6_string)
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, ["10.1.2.3"])
+          expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv4_string])
+          expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [postgres_resource.representative_server.vm.private_ipv6_string])
           expect(postgres_resource.check_all_dns_records).to eq []
         end
 

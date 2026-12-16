@@ -82,4 +82,32 @@ RSpec.describe DnsChecker do
       it.check(:CNAME, "rec", "expect-val")
     end).to eq [{exception: "Resolv::ResolvError: foo", expected_value: "expect-val", record_name: "rec", type: :CNAME}]
   end
+
+  describe "#check_all" do
+    let(:resolver) { instance_double(Resolv::DNS) }
+    let(:checker) { described_class::Checker.new(resolver) }
+
+    def answer(*addresses)
+      expect(resolver).to receive(:getresources).with("rec", Resolv::DNS::Resource::IN::A)
+        .and_return(addresses.map { Resolv::DNS::Resource::IN::A.new(it) })
+    end
+
+    it "accepts the expected addresses in any order" do
+      answer("10.0.0.2", "10.0.0.1")
+      checker.check_all(:A, "rec", ["10.0.0.1", "10.0.0.2"])
+      expect(checker.failures).to eq []
+    end
+
+    it "reports missing and additional addresses" do
+      answer("10.0.0.1")
+      checker.check_all(:A, "rec", ["10.0.0.1", "10.0.0.2"])
+      expect(checker.failures).to eq [{type: :A, record_name: "rec", expected_values: ["10.0.0.1", "10.0.0.2"], actual_values: ["10.0.0.1"]}]
+    end
+
+    it "reports lookup failures" do
+      expect(resolver).to receive(:getresources).and_raise(Resolv::ResolvError, "timeout")
+      checker.check_all(:A, "rec", ["10.0.0.1"])
+      expect(checker.failures).to eq [{type: :A, record_name: "rec", expected_values: ["10.0.0.1"], exception: "Resolv::ResolvError: timeout"}]
+    end
+  end
 end

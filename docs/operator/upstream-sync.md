@@ -65,6 +65,9 @@ same triggers and path filters (plus their own file):
 | `hosted-cli-ci.yml` | `cli-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
 | `hosted-respirate-ci.yml` | `respirate-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
 
+`hosted-postgres-ingress-ci.yml` tests the Go program in `postgres-ingress/`
+on `ubuntu-24.04` (`CI_RUNNER`). It has no upstream counterpart.
+
 The `ubuntu-24.04-arm` runners are free only for public repositories; if the
 fork is private, remove that matrix entry. The upstream workflows stay
 disabled, as described below.
