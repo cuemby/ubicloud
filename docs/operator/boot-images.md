@@ -22,8 +22,8 @@ The key of an object in the bucket is
 
 | Image | Image name | Suffix | Example key |
 | --- | --- | --- | --- |
-| PostgreSQL on Ubuntu 26.04 | `postgres-ubuntu-2604` | `raw` | `postgres-ubuntu-2604-x64-20261215.1.0.raw` |
-| PostgreSQL on Ubuntu 22.04 | `postgres-ubuntu-2204` | `raw` | `postgres-ubuntu-2204-x64-20261215.1.0.raw` |
+| PostgreSQL on Ubuntu 26.04 | `postgres-ubuntu-2604` | `raw` | `postgres-ubuntu-2604-x64-20261215.1.0-example.raw` |
+| PostgreSQL on Ubuntu 22.04 | `postgres-ubuntu-2204` | `raw` | `postgres-ubuntu-2204-x64-20261215.1.0-example.raw` |
 | Ubuntu 26.04 | `ubuntu-resolute` | `img` | `ubuntu-resolute-x64-20260520.img` |
 | Ubuntu 24.04 | `ubuntu-noble` | `img` | `ubuntu-noble-x64-20250502.1.img` |
 | Ubuntu 22.04 | `ubuntu-jammy` | `img` | `ubuntu-jammy-x64-20250508.img` |
@@ -31,10 +31,21 @@ The key of an object in the bucket is
 The architecture is `x64` or `arm64`.
 
 Versions are compared **as text**, and the highest one is the latest. Use
-the build date and two counters, `YYYYMMDD.X.Y`, for the images you build,
-and keep each counter to one digit: `20261215.10.0` sorts before
-`20261215.9.0`. Never reuse a version for a different file, because hosts
-that already have the version do not download it again.
+the build date, two counters and a name of your own,
+`YYYYMMDD.X.Y-<operator>`, for the images you build, and keep each counter
+to one digit: `20261215.10.0-example` sorts before `20261215.9.0-example`.
+Never reuse a version for a different file, because hosts that already have
+the version do not download it again.
+
+The name at the end keeps your versions apart from those of the upstream
+project, which uses `YYYYMMDD.X.Y` for the same image names. If an upgrade
+added a version you already use to the code, with the checksum of a
+different file, the control plane would refuse to start. The name can have
+letters, digits, `.`, `_` and `-`. `20261215.1.0-example` sorts just after
+`20261215.1.0`, and before any later upstream version.
+
+Ubuntu images that you copy without changes keep the version Ubuntu gave
+them: the file is the same, so its checksum is too.
 
 The control plane also compares the version of a PostgreSQL image with the
 oldest image that supports an upgrade to a PostgreSQL version
@@ -77,7 +88,7 @@ arm64 machine. Give it the name of its key in the bucket, and compute the
 checksum:
 
 ```sh
-version=$(date -u +%Y%m%d).1.0
+version=$(date -u +%Y%m%d).1.0-example   # Use your own name for "example"
 image=postgres-ubuntu-2604-x64-$version.raw
 sudo mv postgres-x64-image.raw "$image"
 sha256sum "$image" | tee "$image.sha256"
@@ -147,7 +158,7 @@ architecture and version:
 ```yaml
 postgres-ubuntu-2604:
   x64:
-    "20261215.1.0": "<SHA-256 of postgres-ubuntu-2604-x64-20261215.1.0.raw>"
+    "20261215.1.0-example": "<SHA-256 of postgres-ubuntu-2604-x64-20261215.1.0-example.raw>"
 ubuntu-noble:
   x64:
     "20261201": "<SHA-256 of ubuntu-noble-x64-20261201.img>"
@@ -184,6 +195,12 @@ Check it again after every [upgrade](upgrades.md#boot-images), because a new
 commit can add versions. If the result is not your version, build a newer
 image, or give the version explicitly when you download.
 
+Before you deploy an upgrade, also check that it does not add a version from
+your file with a different checksum. In production, the control plane then
+refuses to start, with an error that ends in `is already in the code with a
+different SHA-256 checksum`. Versions that end in
+[your own name](#names-and-versions) avoid this.
+
 ## Download to hosts
 
 New hosts download the images in the `default_boot_images` argument of
@@ -192,7 +209,7 @@ For hosts you already have, use **Download Boot Image** on the page of the
 host in the admin site, or in `bin/pry`:
 
 ```ruby
-VmHost["<host ubid>"].download_boot_image("postgres-ubuntu-2604", version: "20261215.1.0")
+VmHost["<host ubid>"].download_boot_image("postgres-ubuntu-2604", version: "20261215.1.0-example")
 ```
 
 To download an image to many hosts, use the boot image rollout described in
