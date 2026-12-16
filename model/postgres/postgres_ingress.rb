@@ -40,7 +40,8 @@ class PostgresIngress < Sequel::Model
   end
 
   # The IPv4 addresses that the hostnames of the location's databases get, or an
-  # empty array if the location has no ingress.
+  # empty array if the location has no ingress that finished its setup and is not
+  # being destroyed.
   def self.public_ipv4_addresses(location_id)
     by_state = in_location(location_id)
       .where(state: %w[healthy unhealthy])
