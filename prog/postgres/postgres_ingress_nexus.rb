@@ -91,26 +91,28 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
       vm.sshable.d_clean("install_postgres_ingress")
       hop_configure
     when "Failed", "NotStarted"
+      try_apply_config unless postgres_ingress.state == "new"
       vm.sshable.d_run("install_postgres_ingress", "sudo", "postgres_ingress/bin/install", Config.postgres_ingress_binary_url, Config.postgres_ingress_binary_sha256)
     end
     nap 5
   end
 
   label def configure
+    hop_install_if_upgrade_set
+
     when_checkup_set? do
       hop_unavailable unless postgres_ingress.available?
     end
 
-    config_json = postgres_ingress.config_json
-    vm.sshable.cmd("sudo postgres_ingress/bin/configure", stdin: config_json, log: :on_error)
-    postgres_ingress.update(config_digest: Digest::SHA256.hexdigest(config_json))
+    apply_config
 
     hop_forward_ports if postgres_ingress.state == "new"
     hop_wait
   end
 
   label def forward_ports
-    PostgresIngress::PORTS.each { postgres_ingress.vm_host.add_port_forward(vm:, protocol: "tcp", host_port: it) }
+    forwarded_ports = postgres_ingress.vm_host.port_forwards_dataset.where(vm_id: vm.id).select_map(:host_port)
+    (PostgresIngress::PORTS - forwarded_ports).each { postgres_ingress.vm_host.add_port_forward(vm:, protocol: "tcp", host_port: it) }
     # The firewalls of the databases have to let the ingress in before it is
     # used.
     postgres_ingress.refresh_databases
@@ -119,6 +121,8 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
   end
 
   label def wait_available
+    hop_install_if_upgrade_set
+
     nap 5 unless postgres_ingress.available?
 
     hop_wait
@@ -130,11 +134,7 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
       decr_checkup
     end
 
-    when_upgrade_set? do
-      decr_upgrade
-      register_deadline("wait", 10 * 60, message: "finish upgrade")
-      hop_install
-    end
+    hop_install_if_upgrade_set
 
     decr_reconfigure
 
@@ -152,9 +152,17 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
 
   label def unavailable
     register_deadline("wait", 10 * 60, message: "become available")
-    postgres_ingress.change_state("unhealthy")
+    unless postgres_ingress.state == "unhealthy"
+      postgres_ingress.change_state("unhealthy")
+      nap 0
+    end
 
-    nap 5 unless postgres_ingress.available?
+    hop_install_if_upgrade_set
+
+    unless postgres_ingress.available?
+      try_apply_config
+      nap 5
+    end
 
     decr_checkup
     hop_wait
@@ -187,5 +195,27 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
 
   def vm
     postgres_ingress.vm
+  end
+
+  private
+
+  def hop_install_if_upgrade_set
+    when_upgrade_set? do
+      decr_upgrade
+      register_deadline("wait", 10 * 60, message: "finish upgrade")
+      hop_install
+    end
+  end
+
+  def apply_config
+    config_json = postgres_ingress.config_json
+    vm.sshable.cmd("sudo postgres_ingress/bin/configure", stdin: config_json, log: :on_error)
+    postgres_ingress.update(config_digest: Digest::SHA256.hexdigest(config_json))
+  end
+
+  def try_apply_config
+    apply_config if postgres_ingress.config_changed?
+  rescue *Sshable::SSH_CONNECTION_ERRORS, Sshable::SshError, Net::SSH::Exception => ex
+    Clog.emit("Postgres ingress configuration failed", {postgres_ingress_configuration_failed: Util.exception_to_hash(ex, into: {ubid: postgres_ingress.ubid})})
   end
 end

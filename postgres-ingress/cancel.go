@@ -17,6 +17,8 @@ import (
 
 const (
 	cancelTimeout = 5 * time.Second
+	// The client waits for all of them, so don't spend long on one that is down.
+	cancelConnectTimeout = time.Second
 	// The servers that a cancel request is offered to at the same time
 	cancelConcurrency = 16
 )
@@ -64,7 +66,7 @@ func (p *proxy) cancelLocal(client netip.Addr, port uint16, message []byte) {
 }
 
 func (p *proxy) offerCancel(to target, message []byte) error {
-	ctx, stop := context.WithTimeout(context.Background(), cancelTimeout)
+	ctx, stop := context.WithTimeout(context.Background(), cancelConnectTimeout)
 	defer stop()
 	conn, err := p.dial(ctx, to.address)
 	if err != nil {

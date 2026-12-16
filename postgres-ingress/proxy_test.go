@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -543,6 +545,80 @@ func TestCancelReachesSessionsOfPeers(t *testing.T) {
 		}
 	}
 	expectNoCancel(t, db1)
+}
+
+// silentAddress returns an address that doesn't answer new connections, like
+// that of a host that is down: the queue of its listener is full.
+func silentAddress(t *testing.T) netip.AddrPort {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Listen(fd, 0); err != nil {
+		t.Fatal(err)
+	}
+	name, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(name.(*syscall.SockaddrInet4).Port))
+	for range 100 {
+		conn, err := net.DialTimeout("tcp", address.String(), 200*time.Millisecond)
+		if err != nil {
+			return address
+		}
+		t.Cleanup(func() { closeQuietly(conn) })
+	}
+	t.Fatal("the queue of the listener did not fill up")
+	return address
+}
+
+func (i *testIngress) expectFastCancel(message []byte) {
+	i.t.Helper()
+	start := time.Now()
+	i.sendCancel("127.0.0.1", message)
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		i.t.Errorf("the client waited %s for its cancel request", elapsed)
+	}
+}
+
+func TestCancelDoesNotWaitForSilentPeer(t *testing.T) {
+	db := startDatabase(t, "db1")
+	config := strings.Replace(twoDatabases, "{", `{"peers": ["127.0.0.1"],`, 1)
+	ingress := startIngress(t, config, map[string]*fakeDatabase{"2001:db8::1": db})
+	ingress.peerPort = silentAddress(t).Port()
+	ingress.mustOpen("127.0.0.1", testHost)
+
+	ingress.expectFastCancel(cancelRequest("key1"))
+	expectCancel(t, db, cancelRequest("key1"))
+	if logs := ingress.logs.String(); !strings.Contains(logs, "cancel request not passed to peer") {
+		t.Errorf("unexpected logs: %s", logs)
+	}
+}
+
+func TestCancelDoesNotWaitForSilentDatabase(t *testing.T) {
+	ingress, db1, db2 := startTwoDatabases(t)
+	silent := silentAddress(t)
+	var down atomic.Bool
+	dial := ingress.dial
+	ingress.dial = func(ctx context.Context, address netip.AddrPort) (net.Conn, error) {
+		if down.Load() && address.Addr() == netip.MustParseAddr("2001:db8::2") {
+			return new(net.Dialer).DialContext(ctx, "tcp", silent.String())
+		}
+		return dial(ctx, address)
+	}
+	ingress.mustOpen("127.0.0.1", testHost)
+	ingress.mustOpen("127.0.0.1", "db2.example.com")
+	down.Store(true)
+
+	ingress.expectFastCancel(cancelRequest("key1"))
+	expectCancel(t, db1, cancelRequest("key1"))
+	expectNoCancel(t, db2)
 }
 
 func TestSessionLimit(t *testing.T) {

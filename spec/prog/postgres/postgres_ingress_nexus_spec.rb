@@ -27,6 +27,17 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
     postgres_ingress.update(config_digest: Digest::SHA256.hexdigest(postgres_ingress.config_json))
   end
 
+  def expect_configure
+    expect(sshable).to receive(:_cmd).with("sudo postgres_ingress/bin/configure", stdin: postgres_ingress.config_json, log: :on_error)
+  end
+
+  def expect_upgrade(label)
+    nx.incr_upgrade
+    expect { nx.public_send(label) }.to hop("install")
+    expect(semaphore_set?(postgres_ingress, "upgrade")).to be false
+    expect(nx.strand.stack[0]).to include("deadline_target" => "wait")
+  end
+
   describe ".assemble" do
     let(:vm_host) { create_vm_host(shared_ipv4_enabled: true) }
 
@@ -141,6 +152,7 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
 
     it "takes an ingress that failed out of DNS before it continues" do
       database
+      apply_config
       postgres_ingress.update(state: "healthy")
       nx.incr_checkup
       expect_availability(false)
@@ -152,6 +164,15 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
       expect(sshable).to receive(:d_check).and_return("Failed")
       expect(sshable).to receive(:d_run)
       expect { nx.install }.to nap(5)
+    end
+
+    it "applies a changed configuration if the old version may still be running" do
+      postgres_ingress.update(state: "healthy")
+      expect(sshable).to receive(:d_check).and_return("Failed")
+      expect_configure
+      expect(sshable).to receive(:d_run)
+      expect { nx.install }.to nap(5)
+      expect(postgres_ingress.reload.config_changed?).to be false
     end
 
     it "keeps an ingress that works in DNS" do
@@ -173,7 +194,7 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
 
   describe "#configure" do
     it "applies the configuration and remembers it" do
-      expect(sshable).to receive(:_cmd).with("sudo postgres_ingress/bin/configure", stdin: postgres_ingress.config_json, log: :on_error)
+      expect_configure
       expect { nx.configure }.to hop("forward_ports")
       expect(postgres_ingress.reload.config_changed?).to be false
     end
@@ -192,6 +213,10 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
       expect_availability(false)
       expect { nx.configure }.to hop("unavailable")
     end
+
+    it "installs a new version if asked to" do
+      expect_upgrade(:configure)
+    end
   end
 
   it "#forward_ports forwards the ports and lets the ingress connect to the databases" do
@@ -203,13 +228,22 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
     ]
     expect(semaphore_set?(database, "refresh_dns_record")).to be true
     expect(postgres_ingress.reload.state).to eq "new"
+
+    expect { nx.forward_ports }.to hop("wait_available")
+    expect(postgres_ingress.vm_host.port_forwards_dataset.count).to eq 2
   end
 
-  it "#wait_available waits until clients can connect" do
-    expect_availability(false)
-    expect { nx.wait_available }.to nap(5)
-    expect_availability(true)
-    expect { nx.wait_available }.to hop("wait")
+  describe "#wait_available" do
+    it "waits until clients can connect" do
+      expect_availability(false)
+      expect { nx.wait_available }.to nap(5)
+      expect_availability(true)
+      expect { nx.wait_available }.to hop("wait")
+    end
+
+    it "installs a new version if asked to" do
+      expect_upgrade(:wait_available)
+    end
   end
 
   describe "#wait" do
@@ -243,9 +277,7 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
     end
 
     it "installs a new version if asked to" do
-      nx.incr_upgrade
-      expect { nx.wait }.to hop("install")
-      expect(semaphore_set?(postgres_ingress, "upgrade")).to be false
+      expect_upgrade(:wait)
     end
   end
 
@@ -257,15 +289,43 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
     end
 
     it "takes the ingress out of DNS until it is available again" do
-      expect_availability(false)
-      expect { nx.unavailable }.to nap(5)
+      apply_config
+      expect { nx.unavailable }.to nap(0)
       expect(postgres_ingress.reload.state).to eq "unhealthy"
       expect(semaphore_set?(database, "refresh_dns_record")).to be true
+
+      expect_availability(false)
+      expect { nx.unavailable }.to nap(5)
       expect(semaphore_set?(postgres_ingress, "checkup")).to be true
 
       expect_availability(true)
       expect { nx.unavailable }.to hop("wait")
       expect(semaphore_set?(postgres_ingress, "checkup")).to be false
+    end
+
+    it "applies a changed configuration, as some clients may still get through" do
+      postgres_ingress.update(state: "unhealthy")
+      expect_availability(false)
+      expect_configure
+      expect { nx.unavailable }.to nap(5)
+      expect(postgres_ingress.reload.config_changed?).to be false
+    end
+
+    it "keeps waiting if the configuration can't be applied" do
+      postgres_ingress.update(state: "unhealthy")
+      [Errno::EHOSTUNREACH.new, Sshable::SshError.new("configure", "", "", 1, nil), Net::SSH::AuthenticationFailed.new].each do |error|
+        expect_availability(false)
+        expect(sshable).to receive(:_cmd).and_raise(error)
+        expect(Clog).to receive(:emit).with("Postgres ingress configuration failed", instance_of(Hash)).and_call_original
+        expect { nx.unavailable }.to nap(5)
+      end
+      expect(postgres_ingress.reload.state).to eq "unhealthy"
+      expect(postgres_ingress.config_changed?).to be true
+    end
+
+    it "installs a new version if asked to" do
+      postgres_ingress.update(state: "unhealthy")
+      expect_upgrade(:unavailable)
     end
   end
 

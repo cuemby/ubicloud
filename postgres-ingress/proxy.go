@@ -45,7 +45,10 @@ func newProxy(c *config, log *slog.Logger, maxConnections int64, peerPort uint16
 		maxConnections: maxConnections,
 		peerPort:       peerPort,
 		// Without the proxy settings of the environment
-		peerClient: &http.Client{Transport: &http.Transport{IdleConnTimeout: time.Minute}},
+		peerClient: &http.Client{Transport: &http.Transport{
+			DialContext:       (&net.Dialer{Timeout: cancelConnectTimeout}).DialContext,
+			DisableKeepAlives: true,
+		}},
 		dial: func(ctx context.Context, address netip.AddrPort) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "tcp", address.String())
 		},

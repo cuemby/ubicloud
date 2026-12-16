@@ -111,6 +111,10 @@ every client with IPv4 offline. The tradeoff is that clients can get addresses
 that don't work if the ingresses did fail. A location with a single ingress
 therefore keeps its A record when that ingress fails.
 
+As clients can still get through to an `unhealthy` ingress, the control plane
+keeps applying changed databases and firewall rules to it, as long as it can
+connect to its virtual machine with SSH.
+
 Open connections through a failed host are lost. Most clients try the next
 address if one does not answer, but some only try one, and fail until the
 address is removed.
@@ -125,7 +129,9 @@ PostgresIngress["<ubid>"].incr_upgrade
 ```
 
 This restarts the program, which closes the connections through this
-ingress. Clients have to connect again.
+ingress. Clients have to connect again. It also works for an ingress that is
+`unhealthy` or did not finish its setup, for example to replace a version that
+does not start.
 
 To remove an ingress, for example before you remove its host:
 
