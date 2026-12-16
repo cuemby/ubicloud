@@ -79,6 +79,13 @@ class Prog::Postgres::PostgresIngressNexus < Prog::Base
   # Also installs a new version, which restarts the program and so ends the
   # open connections.
   label def install
+    when_checkup_set? do
+      if postgres_ingress.state == "healthy" && !postgres_ingress.available?
+        postgres_ingress.change_state("unhealthy")
+        nap 0
+      end
+    end
+
     case vm.sshable.d_check("install_postgres_ingress")
     when "Succeeded"
       vm.sshable.d_clean("install_postgres_ingress")

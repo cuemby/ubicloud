@@ -18,6 +18,10 @@ ports 5432 and 6432 (PgBouncer) to the ingress on it. The ingress reads the
 hostname at the start of the TLS handshake and connects to the same port of
 that database.
 
+The AAAA record is always written once the location has an ingress that is
+ready. In a location without one, an AAAA record is only kept up to date if
+the hostname already has it, as before.
+
 - **Encryption is end to end.** The ingress has no certificates and cannot
   read the connection. `sslmode=verify-full` and `channel_binding=require`
   work.
@@ -46,7 +50,8 @@ a rule affects new connections only.
 The ingress does not change how databases are created: their virtual
 machines still ask for a public IPv4 address, so they are only placed on
 hosts that have routed IPv4 subnets. Clients don't use that address once
-the location has an ingress.
+the location has an ingress. This is a known limit until databases can be
+created without a public IPv4 address.
 
 ## Settings
 
@@ -98,8 +103,13 @@ do, every few seconds. After three failures, the ingress gets the state
 for 10 seconds. It is added again once the ingress answers. There is a page
 if that takes more than 10 minutes.
 
-If all ingresses in a location fail at once, their addresses stay in DNS, as
-the cause can be the connection of the control plane.
+The addresses are only removed while another ingress in the location is
+`healthy`. If all of them are `unhealthy`, the A records have the addresses of
+all of them, including any that failed earlier. This is deliberate: the cause
+can be that the control plane lost its own connection, and that must not take
+every client with IPv4 offline. The tradeoff is that clients can get addresses
+that don't work if the ingresses did fail. A location with a single ingress
+therefore keeps its A record when that ingress fails.
 
 Open connections through a failed host are lost. Most clients try the next
 address if one does not answer, but some only try one, and fail until the
@@ -143,6 +153,11 @@ have the databases' own IPv4 addresses again, if they have one.
 - **Clients behind one address share a connection limit.** Connections above
   it fail with the TLS alert "internal error", and the log of the ingress has
   the result `too_many_connections`.
+- **Cancel requests sent over TLS count as sessions.** The ingress cannot tell
+  them from new sessions without decrypting them, so they fail too while the
+  client's address is at its connection limit. Programs that use the cancel
+  functions added in `libpq` 17, such as `PQcancelBlocking`, send them this
+  way. Unencrypted cancel requests still work at the limit.
 - `POSTGRES_INTERNAL_FIREWALL_CIDRS` only applies to direct connections. The
   ingress does not let these networks in unless the customer's rules do.
 - Virtual machines that share the address of a host connect to the ingress

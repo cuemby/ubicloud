@@ -71,6 +71,9 @@ the Prometheus format are on `http://127.0.0.1:9434/metrics`.
 
 - A client address can have `max_connections_per_client` sessions, and 100
   connections that did not get to a database yet.
+- A cancel request that is sent over TLS, as with `PQcancelBlocking` in
+  `libpq` 17, looks like a new session. It counts as one, and is rejected if
+  the client's address is at its limit. Unencrypted cancel requests are not.
 - A client has 10 seconds to send its `ClientHello`.
 - `-max-connections` limits all client connections, 20000 by default.
 

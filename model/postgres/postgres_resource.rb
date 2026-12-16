@@ -370,14 +370,14 @@ class PostgresResource < Sequel::Model
 
     DnsChecker.open(nameservers) do |dns|
       public_dns_records.each do |type, values|
-        if values.size > 1
+        if type == :CNAME
+          dns.check(type, hostname, values.first)
+        elsif !values.empty?
           dns.check_all(type, hostname, values)
-        else
-          values.each { dns.check(type, hostname, it) }
         end
       end
 
-      private_dns_records.each { |type, data| dns.check(type, private_hostname, data) }
+      private_dns_records.each { |type, data| dns.check_all(type, private_hostname, [data]) }
     end
   end
 

@@ -138,6 +138,37 @@ RSpec.describe Prog::Postgres::PostgresIngressNexus do
       expect(sshable).to receive(:d_clean).with("install_postgres_ingress")
       expect { nx.install }.to hop("configure")
     end
+
+    it "takes an ingress that failed out of DNS before it continues" do
+      database
+      postgres_ingress.update(state: "healthy")
+      nx.incr_checkup
+      expect_availability(false)
+      expect { nx.install }.to nap(0)
+      expect(postgres_ingress.reload.state).to eq "unhealthy"
+      expect(semaphore_set?(database, "refresh_dns_record")).to be true
+      expect(semaphore_set?(postgres_ingress, "checkup")).to be true
+
+      expect(sshable).to receive(:d_check).and_return("Failed")
+      expect(sshable).to receive(:d_run)
+      expect { nx.install }.to nap(5)
+    end
+
+    it "keeps an ingress that works in DNS" do
+      postgres_ingress.update(state: "healthy")
+      nx.incr_checkup
+      expect_availability(true)
+      expect(sshable).to receive(:d_check).and_return("InProgress")
+      expect { nx.install }.to nap(5)
+      expect(postgres_ingress.reload.state).to eq "healthy"
+    end
+
+    it "does not put an ingress into DNS that was never ready" do
+      nx.incr_checkup
+      expect(sshable).to receive(:d_check).and_return("InProgress")
+      expect { nx.install }.to nap(5)
+      expect(postgres_ingress.reload.state).to eq "new"
+    end
   end
 
   describe "#configure" do

@@ -1178,15 +1178,15 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
       end
 
       def expect_dns_checks(times: 1)
-        expect(checker).to receive(:check).with(:A, postgres_resource.hostname, vm.ip4_string).exactly(times).times
-        expect(checker).to receive(:check).with(:AAAA, postgres_resource.hostname, vm.ip6_string).exactly(times).times
-        expect(checker).to receive(:check).with(:A, postgres_resource.private_hostname, vm.private_ipv4_string).exactly(times).times
-        expect(checker).to receive(:check).with(:AAAA, postgres_resource.private_hostname, vm.private_ipv6_string).exactly(times).times
+        expect(checker).to receive(:check_all).with(:A, postgres_resource.hostname, [vm.ip4_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.hostname, [vm.ip6_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:A, postgres_resource.private_hostname, [vm.private_ipv4_string]).exactly(times).times
+        expect(checker).to receive(:check_all).with(:AAAA, postgres_resource.private_hostname, [vm.private_ipv6_string]).exactly(times).times
       end
 
       it "does not check dns records if they were recently checked" do
         refresh_frame(nx, new_values: {"dns_checked_at" => (Time.now - 270).to_i})
-        expect(checker).not_to receive(:check)
+        expect(checker).not_to receive(:check_all)
         expect { nx.wait }.to nap(30)
       end
 
@@ -1198,7 +1198,7 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
 
       it "checks dns records and pages if they don't match, resolving page when they match again" do
         expect_dns_checks(times: 2)
-        checker.failures << {type: :A, record_name: postgres_resource.hostname, expected_value: vm.ip4_string, actual_value: "1.2.3.4"}
+        checker.failures << {type: :A, record_name: postgres_resource.hostname, expected_values: [vm.ip4_string], actual_values: ["1.2.3.4"]}
         expect { nx.wait }.to nap(30)
         expect(Page.count).to eq 1
         page = Page.first
@@ -1207,8 +1207,8 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
           "dns_failures" => [{
             "type" => "A",
             "record_name" => postgres_resource.hostname,
-            "actual_value" => "1.2.3.4",
-            "expected_value" => vm.ip4_string,
+            "actual_values" => ["1.2.3.4"],
+            "expected_values" => [vm.ip4_string],
           }],
           "related_resources" => [postgres_resource.ubid],
         })
