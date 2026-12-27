@@ -20,7 +20,7 @@ tiles = [
     "Kubernetes Clusters",
     @project.kubernetes_clusters_dataset.count,
     "#{@project.path}/kubernetes-cluster",
-    "KubernetesCluster:create"
+    ("KubernetesCluster:create" if show_kubernetes?)
   ],
   [
     "GitHub Runners",
@@ -70,7 +70,7 @@ cards = [
     "Create Kubernetes Cluster",
     "Fully managed Kubernetes. Handles scaling, upgrades, load balancing and persistent volumes.",
     "#{@project.path}/kubernetes-cluster",
-    "KubernetesCluster:create"
+    ("KubernetesCluster:create" if kubernetes_offered?)
   ],
   [
     "hero-users",

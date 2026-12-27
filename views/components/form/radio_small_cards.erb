@@ -1,6 +1,6 @@
 <%# locals: (name:, label:, options:, additional_element_html: nil, description_html: nil, attributes:) %>
 <% error = flash.dig("errors", name)
-is_content_array = options[0][1].is_a?(Array) %>
+is_content_array = options.dig(0, 1).is_a?(Array) %>
 
 <div class="space-y-2">
   <label class="text-sm font-medium leading-6 text-gray-900"><%= label %></label>

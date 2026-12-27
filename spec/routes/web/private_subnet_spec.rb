@@ -81,6 +81,16 @@ RSpec.describe Clover, "private subnet" do
     end
 
     describe "create" do
+      it "shows the creation form without choices when there are no locations" do
+        expect(Option).to receive(:locations).and_return([]).at_least(:once)
+        visit "#{project.path}/private-subnet/create"
+
+        expect(page.status_code).to eq(200)
+        expect(page.title).to eq("Ubicloud - Create Private Subnet")
+        expect(page).to have_css("fieldset.radio-small-cards legend", text: "Location")
+        expect(page).to have_no_field(type: "radio")
+      end
+
       it "can create new private subnet" do
         project
         visit "#{project.path}/private-subnet/create"

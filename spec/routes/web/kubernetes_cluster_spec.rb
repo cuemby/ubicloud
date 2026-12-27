@@ -127,6 +127,79 @@ RSpec.describe Clover, "Kubernetes" do
       end
     end
 
+    describe "when no location offers Kubernetes" do
+      before do
+        allow(Config).to receive(:kubernetes_location_names).and_return(["none"])
+      end
+
+      def expect_unavailable
+        expect(page.status_code).to eq(200)
+        expect(page.title).to eq("Ubicloud - Kubernetes Clusters")
+        expect(page).to have_content "Kubernetes is not available here"
+        expect(page).to have_no_content "Create Kubernetes Cluster"
+      end
+
+      it "hides Kubernetes from the menu and the dashboard without clusters" do
+        visit "#{project.path}/dashboard"
+
+        expect(page.title).to eq("Ubicloud - project-1 Dashboard")
+        expect(page).to have_no_link(href: "#{project.path}/kubernetes-cluster")
+        expect(page).to have_no_content "Kubernetes"
+      end
+
+      it "shows that Kubernetes is not available without clusters" do
+        visit "#{project.path}/kubernetes-cluster"
+        expect_unavailable
+
+        visit "#{project.path}/kubernetes-cluster/create"
+        expect_unavailable
+      end
+
+      it "still requires permission for the create page" do
+        visit "#{project_wo_permissions.path}/kubernetes-cluster/create"
+
+        expect(page.title).to eq("Ubicloud - Forbidden")
+        expect(page.status_code).to eq(403)
+      end
+
+      it "shows that Kubernetes is not available when a form opened earlier is submitted" do
+        allow(Config).to receive(:kubernetes_location_names).and_call_original
+        visit "#{project.path}/kubernetes-cluster/create"
+        fill_in "Cluster Name", with: "k8stest"
+        choose option: Location::HETZNER_FSN1_UBID
+        choose option: 3
+        find('select#worker_nodes option[value="4"]:not([disabled])').select_option
+        allow(Config).to receive(:kubernetes_location_names).and_return(["none"])
+
+        click_button "Create"
+
+        expect(page.status_code).to eq(400)
+        expect(page).to have_content "Kubernetes is not available here"
+        expect(KubernetesCluster.count).to eq(0)
+      end
+
+      it "keeps existing clusters reachable without offering to create one" do
+        allow(Config).to receive(:kubernetes_location_names).and_call_original
+        kc
+        allow(Config).to receive(:kubernetes_location_names).and_return(["none"])
+
+        visit "#{project.path}/dashboard"
+        within("#desktop-menu") { expect(page).to have_link("Kubernetes", href: "#{project.path}/kubernetes-cluster") }
+        within("#tiles") { expect(page).to have_content "Kubernetes Clusters" }
+        within("#cards") { expect(page).to have_no_content "Create Kubernetes Cluster" }
+
+        within("#desktop-menu") { click_link "Kubernetes" }
+        expect(page.title).to eq("Ubicloud - Kubernetes Clusters")
+        expect(page).to have_no_content "Create Kubernetes Cluster"
+
+        click_link kc.name
+        expect(page.title).to eq("Ubicloud - myk8s")
+
+        visit "#{project.path}/kubernetes-cluster/create"
+        expect_unavailable
+      end
+    end
+
     describe "create" do
       before do
         kc

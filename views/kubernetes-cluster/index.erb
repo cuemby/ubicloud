@@ -2,7 +2,7 @@
 
 <%== part(
   "components/page_header",
-  right_items: (!@kcs.empty? && has_project_permission("KubernetesCluster:create")) ? [
+  right_items: (!@kcs.empty? && kubernetes_offered? && has_project_permission("KubernetesCluster:create")) ? [
     part("components/button", text: "Create Kubernetes Cluster", link: "kubernetes-cluster/create")
   ] : []
 ) %>
