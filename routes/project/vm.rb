@@ -8,7 +8,9 @@ class Clover
 
     r.web do
       r.post true do
-        handle_validation_failure(vm_create_template)
+        template = vm_create_template
+        handle_validation_failure(template)
+        check_service_offered("Vm:create", template)
         check_visible_location
         vm_post(typecast_params.nonempty_str("name"))
       end

@@ -131,22 +131,24 @@ RSpec.describe Clover, "firewall" do
           Location.dataset.update(visible: false)
           click_button "Create"
 
-          expect(page.status_code).to eq(404)
+          expect(page.status_code).to eq(400)
+          expect(page).to have_flash_error("Validation failed for following fields: location")
+          expect(page).to have_content "Firewalls are not available here"
           expect(Firewall.count).to eq(0)
         end
 
-        it "shows that firewalls are not available when a form opened earlier is invalid" do
+        it "can create a firewall in a hidden location the project can use" do
+          Location.dataset.update(visible: false)
           project.set_ff_visible_locations ["hetzner-fsn1"]
           visit "#{project.path}/firewall/create"
-          fill_in "Name", with: "Invalid Name"
+          expect(page.title).to eq("Ubicloud - Create Firewall")
+          fill_in "Name", with: "dummy-fw"
           fill_in "Description", with: "dummy-fw"
           choose option: Location::HETZNER_FSN1_UBID
-          Location.dataset.update(visible: false)
           click_button "Create"
 
-          expect(page.status_code).to eq(400)
-          expect(page).to have_content "Firewalls are not available here"
-          expect(Firewall.count).to eq(0)
+          expect(page).to have_flash_notice("'dummy-fw' is created")
+          expect(Firewall.select_map(:location_id)).to eq([Location::HETZNER_FSN1_ID])
         end
 
         it "keeps existing firewalls reachable" do

@@ -92,6 +92,8 @@ clusters can still open them there, but cannot create more.
 
 The create pages for PostgreSQL, virtual machines, firewalls and machine
 images also say that the service is not available while no location offers it.
+Projects with the `private_locations` feature flag keep the PostgreSQL form,
+because they can create their own region from it.
 
 ### Building node images before you offer Kubernetes
 

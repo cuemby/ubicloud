@@ -118,7 +118,9 @@ RSpec.describe Clover, "machine-image" do
           Location.dataset.update(visible: false)
           click_button "Create"
 
-          expect(page.status_code).to eq(404)
+          expect(page.status_code).to eq(400)
+          expect(page).to have_flash_error("Validation failed for following fields: location")
+          expect(page).to have_content "Machine images are not available here"
           expect(MachineImage.count).to eq(0)
         end
 

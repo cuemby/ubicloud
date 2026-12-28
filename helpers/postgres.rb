@@ -125,7 +125,7 @@ class Clover
   end
 
   def postgres_create_template
-    return "postgres/create" unless PostgresResource.postgres_locations(@project).empty?
+    return "postgres/create" if @project.get_ff_private_locations || !PostgresResource.postgres_locations(@project).empty?
 
     unavailable_template(
       page_title: "PostgreSQL Databases",

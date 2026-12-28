@@ -68,6 +68,14 @@ class Clover < Roda
     @validation_failure_block = block
   end
 
+  # Reject a create form opened earlier if no location offers the service anymore.
+  def check_service_offered(action, template)
+    return unless template.is_a?(Hash)
+
+    authorize(action, @project)
+    fail Validation::ValidationFailed.new({location: template[:locals][:description]})
+  end
+
   def redirect_back_with_inputs(error)
     flash.sweep
 

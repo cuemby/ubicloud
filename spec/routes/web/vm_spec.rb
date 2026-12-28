@@ -102,6 +102,33 @@ RSpec.describe Clover, "vm" do
           Location.dataset.update(visible: false)
           click_button "Create"
 
+          expect(page.status_code).to eq(400)
+          expect(page).to have_flash_error("Validation failed for following fields: location")
+          expect(page).to have_content "Virtual machines are not available here"
+          expect(Vm.count).to eq(0)
+        end
+
+        it "requires permission to submit a form opened earlier" do
+          visit "#{project.path}/vm/create"
+          fill_in "Name", with: "dummy-vm"
+          fill_in "SSH Public Key", with: "a a"
+          choose option: Location::HETZNER_FSN1_UBID
+          Location.dataset.update(visible: false)
+          AccessControlEntry.dataset.destroy
+          click_button "Create"
+
+          expect(page.title).to eq("Ubicloud - Forbidden")
+          expect(page.status_code).to eq(403)
+        end
+
+        it "does not find the chosen location if only others are offered" do
+          visit "#{project.path}/vm/create"
+          fill_in "Name", with: "dummy-vm"
+          fill_in "SSH Public Key", with: "a a"
+          choose option: Location::HETZNER_FSN1_UBID
+          Location.where(id: Location::HETZNER_FSN1_ID).update(visible: false)
+          click_button "Create"
+
           expect(page.status_code).to eq(404)
           expect(Vm.count).to eq(0)
         end

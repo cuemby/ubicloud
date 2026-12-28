@@ -20,7 +20,9 @@ class Clover
       end
 
       r.post true do
-        handle_validation_failure(firewall_create_template)
+        template = firewall_create_template
+        handle_validation_failure(template)
+        check_service_offered("Firewall:create", template)
         check_visible_location
         firewall_post(typecast_params.nonempty_str("name"))
       end

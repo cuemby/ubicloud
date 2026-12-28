@@ -143,6 +143,17 @@ RSpec.describe Clover, "postgres" do
           expect(PostgresResource.count).to eq(0)
         end
 
+        it "keeps the form for a project that can create its own region" do
+          project.set_ff_private_locations(true)
+          remove_locations
+          visit "#{project.path}/postgres/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Create PostgreSQL Database")
+          expect(page).to have_no_field("location", visible: :all)
+          expect(page).to have_link("+ Create a new region (BYOC)", href: "#{project.path}/private-location/create")
+        end
+
         it "keeps existing databases reachable" do
           pg
           remove_locations
