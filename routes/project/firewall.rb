@@ -16,11 +16,13 @@ class Clover
     r.web do
       r.get "create" do
         authorize("Firewall:create", @project)
-        view "networking/firewall/create"
+        view firewall_create_template
       end
 
       r.post true do
-        handle_validation_failure("networking/firewall/create")
+        template = firewall_create_template
+        handle_validation_failure(template)
+        check_service_offered("Firewall:create", template)
         check_visible_location
         firewall_post(typecast_params.nonempty_str("name"))
       end

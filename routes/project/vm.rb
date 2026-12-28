@@ -8,7 +8,9 @@ class Clover
 
     r.web do
       r.post true do
-        handle_validation_failure("vm/create")
+        template = vm_create_template
+        handle_validation_failure(template)
+        check_service_offered("Vm:create", template)
         check_visible_location
         vm_post(typecast_params.nonempty_str("name"))
       end
@@ -18,7 +20,7 @@ class Clover
         if typecast_params.bool("show_gpu") && !@project.get_ff_gpu_vm
           view "vm/create_gpu_request_access"
         else
-          view "vm/create"
+          view vm_create_template
         end
       end
     end

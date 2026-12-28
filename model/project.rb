@@ -145,7 +145,7 @@ class Project < Sequel::Model
       .single_value
 
     cond = location_max_capacity ? {id: location_max_capacity} : {visible: true}
-    Location[cond].display_name
+    Location[cond]&.display_name
   end
 
   def disassociate_subject(subject_id)

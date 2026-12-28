@@ -97,11 +97,22 @@ class Clover
     end
   end
 
+  def firewall_create_template
+    return "networking/firewall/create" unless Option.locations(visible_location_names: @project.visible_location_names).empty?
+
+    unavailable_template(
+      page_title: "Firewalls",
+      icon: "hero-firewall",
+      title: "Firewalls are not available here",
+      description: "No location currently offers firewalls.",
+    )
+  end
+
   def generate_firewall_options
     options = OptionTreeGenerator.new
     options.add_option(name: "name")
     options.add_option(name: "description")
-    options.add_option(name: "location", values: Option.locations)
+    options.add_option(name: "location", values: Option.locations(visible_location_names: @project.visible_location_names))
     subnets = dataset_authorize(@project.private_subnets_dataset, "PrivateSubnet:view").map {
       {
         location_id: it.location_id,

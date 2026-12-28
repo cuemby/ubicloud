@@ -360,6 +360,18 @@ RSpec.describe Clover, "github" do
   end
 
   describe "runner" do
+    it "opens without locations" do
+      Location.dataset.update(visible: false)
+      visit "#{project.path}/github"
+      expect(page.status_code).to eq(200)
+
+      installation
+      %w[runner setting cache].each do |tab|
+        visit "#{project.path}/github/#{installation.ubid}/#{tab}"
+        expect(page.status_code).to eq(200)
+      end
+    end
+
     it "shows no active runner page" do
       visit "#{project.path}/github/#{installation.ubid}/runner"
       expect(page.status_code).to eq(200)

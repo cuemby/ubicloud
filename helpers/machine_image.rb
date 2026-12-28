@@ -50,6 +50,17 @@ class Clover
     end
   end
 
+  def machine_image_create_template
+    return "machine_image/create" unless Option.locations(visible_location_names: @project.visible_location_names).empty?
+
+    unavailable_template(
+      page_title: "Machine Images",
+      icon: "hero-rectangle-stack",
+      title: "Machine images are not available here",
+      description: "No location currently offers machine images.",
+    )
+  end
+
   def generate_machine_image_options
     vm_values = stopped_vms_for_machine_image.map {
       {location_id: it.location_id, value: it.ubid, display_name: it.name}

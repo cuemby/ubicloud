@@ -87,7 +87,7 @@ class Clover
     else
       @kcs = dataset.all
       if @kcs.empty? && kubernetes_versions_by_location.empty?
-        view "kubernetes-cluster/unavailable"
+        view kubernetes_cluster_create_template
       elsif @kcs.empty? && has_project_permission("KubernetesCluster:create")
         view "kubernetes-cluster/create"
       else
@@ -115,7 +115,14 @@ class Clover
   end
 
   def kubernetes_cluster_create_template
-    kubernetes_versions_by_location.any? ? "kubernetes-cluster/create" : "kubernetes-cluster/unavailable"
+    return "kubernetes-cluster/create" if kubernetes_versions_by_location.any?
+
+    unavailable_template(
+      page_title: "Kubernetes Clusters",
+      icon: "kubernetes-filled",
+      title: "Kubernetes is not available here",
+      description: kubernetes_offered? ? "No location has a system image for a Kubernetes version at the moment." : "No location currently offers Kubernetes clusters.",
+    )
   end
 
   def generate_kubernetes_nodepool_options

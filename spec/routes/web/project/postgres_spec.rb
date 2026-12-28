@@ -104,6 +104,71 @@ RSpec.describe Clover, "postgres" do
     end
 
     describe "create" do
+      describe "without locations" do
+        def remove_locations
+          allow(Config).to receive(:postgres_location_names).and_return(["none"])
+          Location.dataset.update(visible: false)
+        end
+
+        it "shows that PostgreSQL is not available" do
+          remove_locations
+          visit "#{project.path}/postgres/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - PostgreSQL Databases")
+          expect(page).to have_content "PostgreSQL is not available here"
+          expect(page).to have_no_button "Create"
+        end
+
+        it "still requires permission" do
+          remove_locations
+          visit "#{project_wo_permissions.path}/postgres/create"
+
+          expect(page.title).to eq("Ubicloud - Forbidden")
+          expect(page.status_code).to eq(403)
+        end
+
+        it "shows that PostgreSQL is not available when a form opened earlier is submitted" do
+          visit "#{project.path}/postgres/create"
+          fill_in "Name", with: "new-pg-db"
+          choose option: Location::HETZNER_FSN1_UBID
+          choose option: "standard-2"
+          choose option: PostgresResource::HaType::NONE
+          remove_locations
+          click_button "Create"
+
+          expect(page.status_code).to eq(400)
+          expect(page).to have_flash_error("Validation failed for following fields: location")
+          expect(page).to have_content "PostgreSQL is not available here"
+          expect(PostgresResource.count).to eq(0)
+        end
+
+        it "keeps the form for a project that can create its own region" do
+          project.set_ff_private_locations(true)
+          remove_locations
+          visit "#{project.path}/postgres/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Create PostgreSQL Database")
+          expect(page).to have_no_field("location", visible: :all)
+          expect(page).to have_link("+ Create a new region (BYOC)", href: "#{project.path}/private-location/create")
+        end
+
+        it "keeps existing databases reachable" do
+          pg
+          remove_locations
+          visit "#{project.path}/postgres"
+          click_link pg.name
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - #{pg.name}")
+          %w[resize high-availability settings].each do |tab|
+            visit "#{project.path}/location/#{pg.display_location}/postgres/#{pg.name}/#{tab}"
+            expect(page.status_code).to eq(200)
+          end
+        end
+      end
+
       it "can create new PostgreSQL database" do
         visit "#{project.path}/postgres/create"
 
@@ -226,19 +291,6 @@ RSpec.describe Clover, "postgres" do
         create_private_location(project:)
         visit "#{project.path}/postgres/create"
         expect(page).to have_content "Your Own AWS Account"
-      end
-
-      it "shows a form without options and an error if no location offers PostgreSQL" do
-        expect(Config).to receive(:postgres_location_names).and_return([]).at_least(:once)
-        visit "#{project.path}/postgres/create"
-        expect(page.title).to eq("Ubicloud - Create PostgreSQL Database")
-        expect(page).to have_no_css("input[name=location], input[name=size]", visible: :all)
-
-        fill_in "Name", with: "new-pg-db"
-        page.driver.browser.dom.at_css("#creation-form") << "<input type='hidden' name='size' value='standard-2'>"
-        click_button "Create"
-        expect(page).to have_flash_error("Validation failed for following fields: location")
-        expect(PostgresResource.count).to eq(0)
       end
 
       it "pre-selects the default version rather than the newest one offered" do

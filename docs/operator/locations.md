@@ -90,6 +90,11 @@ example with `KUBERNETES_LOCATION_NAMES=none`, the console hides Kubernetes
 and its pages say that it is not available. Projects that already have
 clusters can still open them there, but cannot create more.
 
+The create pages for PostgreSQL, virtual machines, firewalls and machine
+images also say that the service is not available while no location offers it.
+Projects with the `private_locations` feature flag keep the PostgreSQL form,
+because they can create their own region from it.
+
 ### Building node images before you offer Kubernetes
 
 If `MACHINE_IMAGES_SERVICE_PROJECT_ID` is set, customers can only choose
