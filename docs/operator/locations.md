@@ -182,6 +182,11 @@ These still wait for the host:
   stays in the list as detaching.
 - Certificates of the machines on it.
 
+A host isn't recognized as lost if it is lost while it is being drained for a
+reboot or being removed, or if one of these is started after the loss. Changes
+to load balancers with a machine on it then wait until it is back, and there
+is no safe way around this.
+
 A load balancer also leaves out a machine that waits for room on a host, and
 adds it when it has one.
 

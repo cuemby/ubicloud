@@ -477,6 +477,84 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
       expect(Semaphore.where(strand_id: unreachable.id)).to be_empty
     end
 
+    context "with certificate children that run after the host is back" do
+      # The certificate servers on the hosts, and whether they have a certificate
+      let(:cert_servers) { {} }
+
+      before do
+        lb.certs.first.update(cert: "cert", csr_key: Clec::Cert.ec_key.to_der)
+        allow(Prog::Vnet::CertServer).to receive(:new).and_wrap_original do |original, *args|
+          original.call(*args).tap do |prog|
+            next unless (vm_host = prog.vm.vm_host)
+
+            allow(vm_host.sshable).to receive(:_cmd) do |cmd, **|
+              verb, name = cmd.split.last(2)
+              case verb
+              when "setup" then cert_servers[name] ||= false
+              when "put-certificate" then cert_servers[name] = true
+              when "stop_and_remove" then cert_servers.delete(name)
+              end
+            end
+          end
+        end
+      end
+
+      def run_cert_children(vm, labels = ["setup_cert_server", "remove_cert_server"])
+        children("Vnet::CertServer")
+          .select { it.exitval.nil? && it.stack[0]["vm_id"] == vm.id && labels.include?(it.label) }
+          .sort_by { labels.index(it.label) }
+          .each { |child| 3.times { child.run unless child.exitval } }
+      end
+
+      it "gets back to wait if certificates were enabled and disabled during the outage" do
+        lose_host
+        lb.enable_cert_server
+        run_cert_children(vms[0])
+        expect(cert_servers).to eq(vms[0].inhost_name => true)
+        lb.disable_cert_server
+        lb.certs.each { it.update(cert: nil) }
+        run_cert_children(vms[0])
+
+        hosts[1].strand.update(label: "wait")
+        run_cert_children(vms[1])
+        expect(cert_servers).to be_empty
+        expect { nx.wait_update_vm_load_balancers }.to hop("wait")
+        expect(children("Vnet::CertServer")).to be_empty
+      end
+
+      it "never gives the certificate to a VM that was detached before it had a host" do
+        vms[1].update(vm_host_id: nil)
+        lb.enable_cert_server
+        run_cert_children(vms[1])
+        lb.detach_vm(vms[1])
+        run_cert_children(vms[1], ["remove_cert_server"])
+        start_update
+        children("Vnet::UpdateLoadBalancerNode").find { it.stack[0]["subject_id"] == vms[1].id }.run
+        expect(lb.load_balancer_vms_dataset.select_map(:vm_id)).to eq [vms[0].id]
+
+        vms[1].update(vm_host_id: hosts[1].id)
+        vms.each { run_cert_children(it) }
+        expect(cert_servers).to eq(vms[0].inhost_name => true)
+        finish_update
+        expect(children("Vnet::CertServer")).to be_empty
+      end
+
+      [["setup_cert_server", "remove_cert_server"], ["remove_cert_server", "setup_cert_server"]].each do |labels|
+        it "sets up the certificate server after disabling and enabling certificates, with #{labels[0]} first" do
+          lb.enable_cert_server
+          vms.each { run_cert_children(it) }
+          lose_host
+          lb.disable_cert_server
+          lb.enable_cert_server
+
+          hosts[1].strand.update(label: "wait")
+          vms.each { run_cert_children(it, labels) }
+          expect(cert_servers).to eq(vms.to_h { [it.inhost_name, true] })
+          expect { nx.wait_update_vm_load_balancers }.to hop("wait")
+        end
+      end
+    end
+
     it "still removes the VM on the lost host when the load balancer is deleted" do
       unreachable = cert_child(vms[1], "reshare_certificate")
       lose_host
