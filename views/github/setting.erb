@@ -81,9 +81,12 @@
 
             <p>
               Transparent cache allows you to use <%= Config.product_name %>’s cache service without modifying your
-              workflow files. Check out
-              <a href="<%= Config.docs_url %>/github-actions-integration/ubicloud-cache">our documentation</a> for
-              information.
+              workflow files.
+              <% unless Config.docs_url.empty? %>
+                Check out
+                <a href="<%= Config.docs_url %>/github-actions-integration/ubicloud-cache">our documentation</a> for
+                information.
+              <% end %>
             </p>
           </div>
 

@@ -105,6 +105,12 @@ module CastingConfigHelpers
 
   private
 
+  # The address of a page below a base URL. An empty base URL means that
+  # there is no such site, so the page doesn't exist either.
+  def url_below(base, path)
+    base.empty? ? "" : "#{base}#{path}"
+  end
+
   def cast(value, method)
     method ? method.call(value) : value
   end

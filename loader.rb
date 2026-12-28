@@ -207,6 +207,10 @@ when :test
   end
 end
 
+if (error = Branding.service_names_error)
+  fail error
+end
+
 def clover_freeze
   return unless Config.production? || Config.frozen_test?
 

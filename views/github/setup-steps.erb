@@ -116,9 +116,11 @@ headings = [
         </div>
       </div>
 
-      <a href="<%= Config.docs_url %>/github-actions-integration/runner-types" class="runner-types">
-        Browse all runner types <%== part("components/icon", name: "hero-arrow-top-right-on-square") %>
-      </a>
+      <% unless Config.docs_url.empty? %>
+        <a href="<%= Config.docs_url %>/github-actions-integration/runner-types" class="runner-types">
+          Browse all runner types <%== part("components/icon", name: "hero-arrow-top-right-on-square") %>
+        </a>
+      <% end %>
 
       <div>
         <%== part(

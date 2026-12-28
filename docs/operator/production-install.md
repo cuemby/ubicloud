@@ -148,7 +148,8 @@ upstream project's managed service, for example `MINIO_HOST_NAME`,
 `PARSEABLE_HOST_NAME`, `VICTORIA_METRICS_HOST_NAME`,
 `POSTGRES_SERVICE_HOSTNAME`, `POSTGRES_SERVICE_HOSTNAME_V3`,
 `INFERENCE_DNS_ZONE`, `SUPPORT_EMAIL` and `SOURCE_CODE_URL`. Override
-every one that your installation uses.
+every one that your installation uses. The service names among them are
+required as soon as you set your own brand.
 
 ### Database connection and pools
 

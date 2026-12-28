@@ -11,6 +11,16 @@ RSpec.describe Config do
     expect(described_class.test_float).to eq(0.5)
   end
 
+  it "has no pages below an empty base URL" do
+    described_class.class_eval do
+      override :test_page_url, url_below("https://www.example.com/docs", "/page"), string
+      override :test_no_page_url, url_below("", "/page"), string
+    end
+
+    expect(described_class.test_page_url).to eq("https://www.example.com/docs/page")
+    expect(described_class.test_no_page_url).to eq("")
+  end
+
   it "can have nil array config" do
     described_class.class_eval do
       override :test_array, nil, array

@@ -17,11 +17,18 @@
     </p>
   <% end %>
 
-  <% if Config.managed_service %>
+  <% legal_pages = [
+    ["terms of service", Config.terms_of_service_url],
+    ["privacy policy", Config.privacy_policy_url]
+  ].reject { |_, url| url.empty? } %>
+
+  <% if Config.managed_service && !legal_pages.empty? %>
     <p>
       By using <%= Config.product_name %> console you agree to our
-      <a href="<%= Config.terms_of_service_url %>" target="_blank"> terms of service </a> and
-      <a href="<%= Config.privacy_policy_url %>" target="_blank"> privacy policy </a>
+      <% legal_pages.each_with_index do |(name, url), i| %>
+        <%= "and" if i > 0 %>
+        <a href="<%= url %>" target="_blank"><%= name %></a>
+      <% end %>
     </p>
   <% end %>
 </footer>

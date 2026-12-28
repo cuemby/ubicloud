@@ -34,8 +34,13 @@
           <h3>No cache entries</h3>
 
           <p>
-            Check out <a href="<%= Config.docs_url %>/github-actions-integration/ubicloud-cache">our documentation</a>
-            to use <%= Config.product_name %> Cache for faster caching.
+            <% if Config.docs_url.empty? %>
+              Entries appear here once your workflows use <%= Config.product_name %> Cache.
+            <% else %>
+              Check out
+              <a href="<%= Config.docs_url %>/github-actions-integration/ubicloud-cache">our documentation</a> to use
+              <%= Config.product_name %> Cache for faster caching.
+            <% end %>
           </p>
         </div>
       <% elsif @repository %>

@@ -156,6 +156,21 @@ RSpec.describe Clover, "branding" do
     end
   end
 
+  describe "PostgreSQL on AWS page" do
+    it "is linked from the PostgreSQL create page with the default website" do
+      location = create_private_location(project:)
+      Location.where(id: location.id).update(project_id: nil, visible: true)
+      login(user.email)
+
+      visit "#{project.path}/postgres/create"
+      expect(page).to have_link("BYOC (AWS)", href: "https://www.ubicloud.com/postgresql-on-aws-high-iops")
+
+      project.set_ff_private_locations(true)
+      visit "#{project.path}/postgres/create"
+      expect(page).to have_link("Learn more", href: "https://www.ubicloud.com/postgresql-on-aws-high-iops")
+    end
+  end
+
   describe "website and documentation links" do
     before do
       allow(Config).to receive_messages(
@@ -181,6 +196,19 @@ RSpec.describe Clover, "branding" do
       expect(page).to have_link(href: "https://docs.example.com")
       expect(page).to have_link(href: "https://www.example.com/support")
       expect(page.html).not_to include("www.ubicloud.com")
+    end
+
+    it "leave out the terms of service when they have no page" do
+      allow(Config).to receive(:terms_of_service_url).and_return("")
+      visit "/login"
+      expect(page).to have_content("By using Ubicloud console you agree to our privacy policy")
+      expect(page).to have_no_link("terms of service")
+    end
+
+    it "leave out the notice when neither the terms of service nor the privacy policy has a page" do
+      allow(Config).to receive_messages(terms_of_service_url: "", privacy_policy_url: "")
+      visit "/login"
+      expect(page).to have_no_content("you agree to our")
     end
   end
 end

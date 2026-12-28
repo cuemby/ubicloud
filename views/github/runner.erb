@@ -58,6 +58,13 @@
           </span>
         </a>
       CONTENT
+    end
+    runner_types_link = unless Config.docs_url.empty?
+      <<~CONTENT
+        <a href="#{h(Config.docs_url)}/github-actions-integration/runner-types" target="_blank">
+          Explore <span aria-hidden="true">&rarr;</span>
+        </a>
+      CONTENT
     end %>
 
   <%== part(
@@ -162,16 +169,14 @@
         </div>
         <div>
           <div>
-            <span>Need more options?</span>
+            <span>#{Config.docs_url.empty? ? "More options" : "Need more options?"}</span>
             <div>
               <span>More vCPU</span>
               <span>arm64</span>
               <span>Premium</span>
             </div>
           </div>
-          <a href="#{h(Config.docs_url)}/github-actions-integration/runner-types" target="_blank">
-            Explore <span aria-hidden="true">&rarr;</span>
-          </a>
+          #{runner_types_link}
         </div>
         <div>#{free_upgrade_badge}</div>
       </div>

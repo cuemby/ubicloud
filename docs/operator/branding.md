@@ -13,10 +13,10 @@ like Ubicloud.
 | --- | --- | --- |
 | `PRODUCT_NAME` | `Ubicloud` | Page titles, the admin site title, logo alternative text, email subjects, bodies, sign-off and copyright, flash and error messages, help text in the console and CLI, invoice and recovery code file names |
 | `SUPPORT_EMAIL` | `support@ubicloud.com` | Every support address shown in the console, in emails and in error messages, and the footer's mail link |
-| `WEBSITE_URL` | `https://www.ubicloud.com` | Marketing links, and the base of the documentation links below |
+| `WEBSITE_URL` | `https://www.ubicloud.com` | The base of the documentation links below. Only while it has its default value, the console also links to Ubicloud's page about PostgreSQL on AWS |
 | `DOCS_URL` | `$WEBSITE_URL/docs` | The documentation link in the top bar and the dashboard, and links to specific documentation pages |
 | `CHANGELOG_URL` | `$DOCS_URL/changelog?ref=console` | The changelog link in the top bar |
-| `SUPPORT_URL` | `$DOCS_URL/about/support` | The support tile on the dashboard |
+| `SUPPORT_URL` | `$DOCS_URL/about/support` | The support tile on the dashboard. When empty, the tile opens a mail to `SUPPORT_EMAIL` |
 | `TERMS_OF_SERVICE_URL` | `$DOCS_URL/about/terms-of-service` | The terms of service notice on the sign-in pages |
 | `PRIVACY_POLICY_URL` | `$DOCS_URL/about/privacy-policy` | The privacy policy notice on the sign-in pages |
 | `SOURCE_CODE_URL` | `https://github.com/ubicloud/ubicloud` | The source code links of the console, the admin site and emails |
@@ -33,13 +33,58 @@ documentation link below it.
 The terms of service and privacy policy notice is shown only when
 `MANAGED_SERVICE` is `true`.
 
+### Pages you don't have
+
+Set a URL to an empty value, for example `DOCS_URL=`, when there is no
+such page. The console then leaves out its links and shortens the
+sentences around them. Not setting the variable is different: that keeps
+the default.
+
+- `WEBSITE_URL=` also empties `DOCS_URL`, and `DOCS_URL=` also empties the
+  four settings below it, unless they are set themselves.
+- If only one of `TERMS_OF_SERVICE_URL` and `PRIVACY_POLICY_URL` is empty,
+  the notice on the sign-in pages names the other one; if both are, there
+  is no notice.
+
+For example, a brand with a website, legal pages and a support address, but
+no documentation, sets these and the [service names](#service-names):
+
+```
+WEBSITE_URL=https://www.example.com
+DOCS_URL=
+SUPPORT_EMAIL=support@example.com
+TERMS_OF_SERVICE_URL=https://www.example.com/terms
+PRIVACY_POLICY_URL=https://www.example.com/privacy
+MANAGED_SERVICE=true
+```
+
+### Service names
+
+The names of databases and of the services behind them also default to
+names below Ubicloud's domains. When `PRODUCT_NAME`, `SUPPORT_EMAIL` or
+`WEBSITE_URL` differs from its default, the control plane refuses to start
+until all of these are set to names of your own, and the error lists those
+that are missing:
+
+`POSTGRES_SERVICE_HOSTNAME`, `POSTGRES_SERVICE_HOSTNAME_V3`,
+`MINIO_HOST_NAME`, `VICTORIA_METRICS_HOST_NAME`, `PARSEABLE_HOST_NAME`,
+`INFERENCE_DNS_ZONE`.
+
+[External services](external-services.md#dns-zones) says what each one
+names. They are needed even for services you don't run; a name without a DNS
+zone is not published anywhere.
+
+Set all six before you create the first resource. Changing them later
+renames existing resources, whose certificates and host entries keep the
+old name until they are refreshed.
+
 ### Documentation links
 
 Links to specific documentation pages, such as the load balancer
 certificate section, append the path of the page in the Ubicloud
 documentation to `DOCS_URL`. Documentation served elsewhere must use the
-same paths, or `DOCS_URL` can stay at its default to keep linking to the
-Ubicloud documentation.
+same paths. `DOCS_URL` can also stay at its default to keep linking to the
+Ubicloud documentation, or be empty to have no such links.
 
 ### Logos and favicon
 
@@ -98,7 +143,8 @@ repository the running code is built from.
 - **OpenAPI:** `openapi/openapi.yml` names Ubicloud in its description,
   contact and server. `rake openapi_branded OUTPUT=<file>` writes a copy
   with these taken from `PRODUCT_NAME`, `WEBSITE_URL`, `SUPPORT_EMAIL` and
-  `API_URL`, for publishing API documentation. The control plane keeps
+  `API_URL`, for publishing API documentation. Give it a real `WEBSITE_URL`,
+  not an empty one. The control plane keeps
   validating requests against the original file.
 
 ## Not configurable
