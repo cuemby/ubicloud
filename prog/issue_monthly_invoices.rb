@@ -86,14 +86,16 @@ class Prog::IssueMonthlyInvoices < Prog::Base
     # Each run issues the invoices of a batch in one transaction, so a
     # failed run issues none of them, and a project with an invoice for
     # the month is never invoiced again.
-    invoices = InvoiceGenerator.new(begin_time, end_time, save_result: true, project_ids:, eur_rate:).run
-    Clog.emit("Issued monthly invoices", {monthly_invoices_issued: {month:, count: invoices.length}})
+    start_transaction do
+      invoices = InvoiceGenerator.new(begin_time, end_time, save_result: true, project_ids:, eur_rate:).run
+      Clog.emit("Issued monthly invoices", {monthly_invoices_issued: {month:, count: invoices.length}})
 
-    # The generator invoices every project with billing records in the
-    # month, so this only guards against looping without progress.
-    hop_charge if invoices.empty?
+      # The generator invoices every project with billing records in the
+      # month, so this only guards against looping without progress.
+      hop_charge if invoices.empty?
 
-    nap 0
+      nap 0
+    end
   end
 
   label def charge
@@ -113,6 +115,11 @@ class Prog::IssueMonthlyInvoices < Prog::Base
     # Invoice#charge logs and emails failed charges itself, and records
     # them on the invoice.
     self.last_invoice_id = invoice.id
+
+    # Each update of the invoice commits on its own, see
+    # transaction_around_run?.
+    allow_database_modifications!
+    invoice.use_transactions = false
     begin
       invoice.charge
     rescue => ex

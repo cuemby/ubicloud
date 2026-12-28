@@ -29,7 +29,7 @@ RSpec.describe CloverAdmin, "MinioCluster" do
       address = Address.create(cidr: "1.2.3.0/24", routed_to_host_id: vm_host.id)
       Array.new(2) do |index|
         vm = Prog::Vm::Nexus.assemble_with_sshable(@instance.project_id, name: "minio-vm-#{index}", boot_image: "ubuntu-jammy", private_subnet_id: @instance.private_subnet_id).subject
-        vm.update(vm_host_id: vm_host.id)
+        vm.update(vm_host_id: vm_host.id, ip4_enabled: true)
         AssignedVmAddress.create(ip: "1.2.3.#{index + 4}", address_id: address.id, dst_vm_id: vm.id)
         server = MinioServer.create(minio_pool_id: pool.id, vm_id: vm.id, index:)
         Strand.create_with_id(server, prog: "Minio::MinioServerNexus", label: "wait")
