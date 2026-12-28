@@ -84,6 +84,57 @@ example with `KUBERNETES_LOCATION_NAMES=none`, the console hides Kubernetes
 and its pages say that it is not available. Projects that already have
 clusters can still open them there, but cannot create more.
 
+### Building node images before you offer Kubernetes
+
+The admin site only builds Kubernetes node images for locations in
+`KUBERNETES_LOCATION_NAMES`, and customers see Kubernetes in a location as
+soon as the console has it in that list. To build the images first, set the
+variable only for a console, and leave the settings of the running processes
+as they are:
+
+```sh
+KUBERNETES_LOCATION_NAMES=example-loc1 bin/pry
+```
+
+```ruby
+Prog::Kubernetes::BuildNodeImage.assemble(
+  kubernetes_version: "v1.36",
+  location_id: Location[name: "example-loc1"].id,
+  image_version: "20261227.1.0",
+  skip_verification: true,
+)
+```
+
+`skip_verification: true` is needed: the verification creates a cluster from
+`respirate`, which refuses a location that is not in its own list. So test the
+image yourself before you add the location to the list. The cluster can't
+finish without `KubernetesControlPlaneVCpu`, `KubernetesWorkerVCpu` and
+`KubernetesWorkerStorage` [billing rates](billing.md#billing-rates) for the
+location, so add those first. Then, in the same console, create a cluster with
+a worker in a project of your own:
+
+```ruby
+cluster = Prog::Kubernetes::KubernetesClusterNexus.assemble(
+  name: "image-test",
+  project_id: "<project id>",
+  location_id: Location[name: "example-loc1"].id,
+  version: "v1.36",
+  cp_node_count: 1,
+).subject
+Prog::Kubernetes::KubernetesNodepoolNexus.assemble(
+  name: "image-test-np",
+  node_count: 1,
+  kubernetes_cluster_id: cluster.id,
+)
+```
+
+It works if `cluster.reload.display_state` becomes `running`. Then remove it with
+`cluster.incr_destroy`.
+
+A build needs `KUBERNETES_SERVICE_PROJECT_ID`,
+`MACHINE_IMAGES_SERVICE_PROJECT_ID`, a machine image store of that project in
+the location, and an `ubuntu-resolute` image on a host.
+
 ## Service virtual machines without IPv4
 
 PostgreSQL servers and the virtual machines that the cloud runs for itself
@@ -104,6 +155,8 @@ add the location. Only bare metal locations can turn it off.
 It applies to new virtual machines of:
 
 - PostgreSQL databases, including standbys, read replicas and replacements;
+- Kubernetes clusters: control plane nodes, workers and their replacements,
+  and the machines that [build node images](#building-node-images-before-you-offer-kubernetes);
 - DNS servers, MinIO, VictoriaMetrics and Parseable;
 - the test of a [host software rollout](upgrades.md#host-software-rhizome).
 
@@ -119,7 +172,9 @@ for their own virtual machines, which needs a routed subnet as before.
   connect from.
 - **The hosts should share their IPv4 address** for outbound connections.
   Service virtual machines download software from GitHub, which only has
-  IPv4. See
+  IPv4. Kubernetes needs this on every host that runs its nodes: by default,
+  they regularly check that they can connect to `ipv4.google.com:443`, and
+  there is a page if they can't. See
   [Share the host's IPv4 address](region-bring-up.md#share-the-hosts-ipv4-address).
 - **Create MinIO after you turn it off.** A MinIO cluster that has IPv4
   addresses has no AAAA record, so databases without one only reach it
@@ -127,7 +182,9 @@ for their own virtual machines, which needs a routed subnet as before.
 - **Existing virtual machines keep their IPv4 address**, but their
   replacements don't get one. A database loses its address when it is
   resized or fails over to a server created after the change. Turn on the
-  ingress first if it has clients without IPv6.
+  ingress first if it has clients without IPv6. A Kubernetes cluster loses
+  its addresses node by node, such as in an upgrade, and there is nothing
+  like the ingress for it.
 
 ### Reaching databases
 
@@ -140,6 +197,32 @@ an IPv4 address. Without an ingress, only clients with IPv6 can connect.
 Without a [DNS zone](external-services.md#dns-zones) for the databases,
 customers connect to the IPv6 address itself, and the ingress can't be used.
 
+### Reaching Kubernetes clusters
+
+Only clients with IPv6 can connect to a cluster whose nodes have no IPv4
+address, both to its API server, which `kubectl` uses, and to the services
+in it. This includes customers' own computers and their CI systems. Inside
+the cluster, nodes, pods and services still have private IPv4 addresses.
+
+- **The cluster needs a DNS zone.** The nodes join by the hostname of the API
+  server, which only has AAAA records. The nodes look it up through public
+  DNS resolvers, so these must be able to query your name servers. The zone's
+  name is that of `KUBERNETES_SERVICE_HOSTNAME`; see
+  [DNS zones](external-services.md#dns-zones).
+- **Services of type `LoadBalancer` get IPv6.** Kubernetes gives services
+  only IPv4 unless told otherwise. If a worker has no IPv4 address, the
+  control plane changes `ipFamilyPolicy` from `SingleStack` to
+  `PreferDualStack` for these services. If something in the cluster rejects
+  the change, the control plane logs "Could not enable IPv6 for Kubernetes
+  service", and the service can't be reached from outside.
+- **The customer's programs must listen on IPv6 too.** Kubernetes does not
+  translate between IPv4 and IPv6, so a program that only listens on
+  `0.0.0.0` can't be reached from outside.
+- **Pods may not reach a service by its public hostname** if the address they
+  pick is that of the node they run on. The hostname has the address of each
+  worker, and most programs try the next one, but with a single worker there
+  is none. Use the service's name inside the cluster instead.
+
 ### What still needs IPv4
 
 - **DNS servers that the internet can query over IPv4.** Many resolvers have
@@ -147,9 +230,8 @@ customers connect to the IPv6 address itself, and the ingress can't be used.
   port 53 for both TCP and UDP from the host to the DNS server, and use the
   host's address for the name server's A record at your registrar. See
   [Forward a port](region-bring-up.md#forward-a-port).
-- **Kubernetes nodes** and the virtual machines that build their images,
-  inference endpoints and routers, GitHub Actions runners and pools of
-  virtual machines. They ignore this setting and need routed IPv4 subnets.
+- **Inference endpoints and routers, GitHub Actions runners and pools of
+  virtual machines.** They ignore this setting and need routed IPv4 subnets.
 - **"Force Create VM"** on the admin site's page of a host, which always
   asks for an IPv4 address.
 

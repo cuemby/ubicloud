@@ -72,6 +72,27 @@ class Kubernetes::Client
       patch_data:)
   end
 
+  # Kubernetes makes services IPv4-only by default. Nodes then don't accept IPv6
+  # connections for them, which are the only ones that nodes without a public
+  # IPv4 address get from outside.
+  def ipv6_missing?(svc)
+    svc.dig("spec", "ipFamilyPolicy") == "SingleStack" &&
+      svc.dig("spec", "ipFamilies") == ["IPv4"] &&
+      @kubernetes_cluster.worker_vms.any? { !it.ip4_enabled }
+  end
+
+  def enable_ipv6(svc)
+    patch_data = JSON.generate({"spec" => {"ipFamilyPolicy" => "PreferDualStack"}})
+    kubectl("-n :namespace patch service :service --type=merge -p :patch_data",
+      namespace: svc.dig("metadata", "namespace"),
+      service: svc.dig("metadata", "name"),
+      patch_data:)
+  rescue RuntimeError => ex
+    # Such as an admission webhook of the customer that rejects it, which must
+    # not keep the other services from being synced.
+    Clog.emit("Could not enable IPv6 for Kubernetes service", {kubernetes_service_ipv6_failed: Util.exception_to_hash(ex, into: {ubid: @kubernetes_cluster.ubid})})
+  end
+
   def sync_kubernetes_services
     k8s_svc_raw = kubectl("get service --all-namespaces --field-selector spec.type=LoadBalancer -ojson")
     svc_list = JSON.parse(k8s_svc_raw)["items"]
@@ -89,6 +110,8 @@ class Kubernetes::Client
     missing_ports.each { |port| @load_balancer.add_port(port[0], port[1]) }
 
     sync_lb_firewall_rules
+
+    svc_list.each { |svc| enable_ipv6(svc) if ipv6_missing?(svc) }
 
     return unless @load_balancer.strand.label == "wait"
 
@@ -119,6 +142,6 @@ class Kubernetes::Client
     extra_ports, missing_ports = @kubernetes_cluster.port_diff_for_lb(@load_balancer, lb_desired_ports(svc_list))
     return true unless extra_ports.empty? && missing_ports.empty?
 
-    svc_list.any? { |svc| load_balancer_hostname_missing?(svc) }
+    svc_list.any? { |svc| load_balancer_hostname_missing?(svc) || ipv6_missing?(svc) }
   end
 end

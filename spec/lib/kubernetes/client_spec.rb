@@ -276,6 +276,77 @@ RSpec.describe Kubernetes::Client do
     end
   end
 
+  describe "IPv6 of services" do
+    let(:list_command) { "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s get service --all-namespaces --field-selector spec.type=LoadBalancer -ojson" }
+    let(:patch_command) { "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s -n default patch service svc --type=merge -p \\{\\\"spec\\\":\\{\\\"ipFamilyPolicy\\\":\\\"PreferDualStack\\\"\\}\\}" }
+
+    before do
+      lb = Prog::Vnet::LoadBalancerNexus.assemble_with_multiple_ports(
+        private_subnet.id, ports: [], name: kubernetes_cluster.services_load_balancer_name,
+        algorithm: "hash_based", health_check_endpoint: "/", health_check_protocol: "tcp",
+      ).subject
+      kubernetes_cluster.update(services_lb: lb)
+    end
+
+    def service(**spec)
+      {
+        "metadata" => {"name" => "svc", "namespace" => "default", "creationTimestamp" => "2024-01-03T00:00:00Z"},
+        "spec" => {"ipFamilyPolicy" => "SingleStack", "ipFamilies" => ["IPv4"]}.merge(spec.transform_keys(&:to_s)),
+        "status" => {"loadBalancer" => {"ingress" => [{"hostname" => "asdf.com"}]}},
+      }
+    end
+
+    def add_worker(enable_ip4:)
+      np = kubernetes_cluster.nodepools_dataset.first || Prog::Kubernetes::KubernetesNodepoolNexus.assemble(name: "test-np", node_count: 1, kubernetes_cluster_id: kubernetes_cluster.id, target_node_size: "standard-2").subject
+      vm = Prog::Kubernetes::KubernetesNodeNexus.assemble(Config.kubernetes_service_project_id, sshable_unix_user: "ubi", name: "worker-#{enable_ip4}", location_id: Location::HETZNER_FSN1_ID, size: "standard-2", storage_volumes: [{encrypted: true, size_gib: 40}], boot_image: "kubernetes-#{kubernetes_cluster.version.tr(".", "_")}", enable_ip4:, kubernetes_cluster_id: kubernetes_cluster.id, kubernetes_nodepool_id: np.id).subject.vm
+      kubernetes_cluster.services_lb.add_vm(vm)
+      kubernetes_cluster.reload
+    end
+
+    def expect_kubectl(command, output, exitstatus = 0)
+      expect(session).to receive(:_exec!).with(command).and_return(Net::SSH::Connection::Session::StringWithExitstatus.new(output, exitstatus))
+    end
+
+    it "is not missing if all workers have a public IPv4 address" do
+      add_worker(enable_ip4: true)
+      expect(kubernetes_client.ipv6_missing?(service)).to be false
+    end
+
+    it "is missing for IPv4-only services if a worker has no public IPv4 address" do
+      add_worker(enable_ip4: true)
+      add_worker(enable_ip4: false)
+      expect(kubernetes_client.ipv6_missing?(service)).to be true
+      expect(kubernetes_client.ipv6_missing?(service(ipFamilies: ["IPv6"]))).to be false
+      expect(kubernetes_client.ipv6_missing?(service(ipFamilyPolicy: "PreferDualStack", ipFamilies: ["IPv4", "IPv6"]))).to be false
+    end
+
+    it "makes services without it count as modified" do
+      add_worker(enable_ip4: false)
+      expect_kubectl(list_command, {"items" => [service]}.to_json)
+      expect(kubernetes_client.any_lb_services_modified?).to be true
+
+      expect_kubectl(list_command, {"items" => [service(ipFamilyPolicy: "PreferDualStack", ipFamilies: ["IPv4", "IPv6"])]}.to_json)
+      expect(kubernetes_client.any_lb_services_modified?).to be false
+    end
+
+    it "is enabled by the sync" do
+      add_worker(enable_ip4: false)
+      kubernetes_cluster.services_lb.strand.update(label: "rewrite_dns_records")
+      expect_kubectl(list_command, {"items" => [service]}.to_json)
+      expect_kubectl(patch_command, "service/svc patched")
+      kubernetes_client.sync_kubernetes_services
+    end
+
+    it "does not fail the sync if it can't be enabled" do
+      add_worker(enable_ip4: false)
+      expect_kubectl(list_command, {"items" => [service]}.to_json)
+      expect_kubectl(patch_command, "admission webhook denied the request", 1)
+      expect(Clog).to receive(:emit).with("Could not enable IPv6 for Kubernetes service", hash_including(kubernetes_service_ipv6_failed: hash_including(ubid: kubernetes_cluster.ubid))).and_call_original
+      expect(kubernetes_client).to receive(:set_load_balancer_hostname).with(service, kubernetes_cluster.services_lb.hostname)
+      kubernetes_client.sync_kubernetes_services
+    end
+  end
+
   describe "any_lb_services_modified?" do
     before do
       lb = Prog::Vnet::LoadBalancerNexus.assemble(private_subnet.id, name: kubernetes_cluster.services_load_balancer_name, src_port: 80, dst_port: 8000).subject

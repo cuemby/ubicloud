@@ -30,7 +30,7 @@ zone; that part is outside the control plane.
 | `POSTGRES_HOSTNAME_VERSION_DEFAULT` | `v3` | Which of the two new PostgreSQL resources use |
 | `LOAD_BALANCER_SERVICE_HOSTNAME`, `_V2` | unset | Load balancer names (`_V2` defaults to the first) |
 | `VM_SERVICE_HOSTNAME` | unset | Virtual machine names; see [below](#names-of-virtual-machines) |
-| `KUBERNETES_SERVICE_HOSTNAME`, `_V2` | unset | Kubernetes cluster names |
+| `KUBERNETES_SERVICE_HOSTNAME`, `_V2` | unset | Kubernetes cluster names. Nodes join a cluster by its name, so clusters need this zone or that of the load balancers |
 | `MINIO_HOST_NAME`, `VICTORIA_METRICS_HOST_NAME`, `PARSEABLE_HOST_NAME` | `minio.ubicloud.com`, `metrics.ubicloud.com`, `logs.ubicloud.com` | Names of the service clusters. A zone with exactly this name in the service's project makes the service register itself and get a publicly trusted certificate |
 | `INFERENCE_DNS_ZONE` | `ai.ubicloud.com` | Inference endpoints; leave alone unless you run them |
 
