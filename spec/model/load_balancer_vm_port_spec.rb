@@ -25,6 +25,20 @@ RSpec.describe LoadBalancerVmPort do
     Project.create(name: "test-prj")
   }
 
+  describe ".with_vm_host" do
+    it "monitors the ports of a vm only once it has a host" do
+      port_ids = lb_vm_port.load_balancer.vm_ports.map(&:id)
+      monitor = MonitorResourceType.create(MonitorableResource, [120, "stuck", :stuck], 1, [described_class.with_vm_host])
+      id_range = "00000000-0000-0000-0000-000000000000".."ffffffff-ffff-ffff-ffff-ffffffffffff"
+      expect(monitor.scan(id_range)).to eq []
+
+      vm.update(vm_host_id: create_vm_host.id)
+      expect(monitor.scan(id_range).map { it.resource.id }).to match_array(port_ids)
+    ensure
+      monitor&.wait_cleanup!
+    end
+  end
+
   describe "#page_on_sshable_failure?" do
     let(:vm_host) { create_vm_host }
     let(:host_strand) { Strand.create_with_id(vm_host, prog: "Vm::HostNexus", label: "wait") }

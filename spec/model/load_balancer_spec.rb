@@ -278,6 +278,12 @@ RSpec.describe LoadBalancer do
       lb.remove_vm(vm1)
       expect(lb.load_balancer_vms.count).to eq(0)
     end
+
+    it "removes the rules from the vm, as the load balancer no longer updates it" do
+      lb.remove_vm(vm1)
+      st = Strand.first(prog: "Vnet::UpdateLoadBalancerNode")
+      expect(st).to have_attributes(label: "clean_up_removed_vm", parent_id: nil, stack: [{"subject_id" => vm1.id, "load_balancer_id" => lb.id}])
+    end
   end
 
   describe "remove_vm_port" do

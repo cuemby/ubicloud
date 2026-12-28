@@ -365,6 +365,7 @@ RSpec.describe VmSetup do
 
   describe "#recreate_unpersisted" do
     it "can recreate unpersisted state" do
+      expect(vs).to receive(:vm_pid).and_return(nil)
       expect(vs).to receive(:setup_networking).with(true, "gua", "ip4", "local_ip4", "nics", false, "10.0.0.2", multiqueue: true)
       expect(vs).to receive(:hugepages).with(4)
       expect(vs).to receive(:storage).with("storage_params", "storage_secrets", false)
@@ -381,6 +382,7 @@ RSpec.describe VmSetup do
     end
 
     it "can create unpersisted state without bursting" do
+      expect(vs).to receive(:vm_pid).and_return(nil)
       expect(vs).to receive(:setup_networking).with(true, "gua", "ip4", "local_ip4", "nics", false, "10.0.0.2", multiqueue: true)
       expect(vs).to receive(:hugepages).with(4)
       expect(vs).to receive(:storage).with("storage_params", "storage_secrets", false)
@@ -393,6 +395,44 @@ RSpec.describe VmSetup do
         "gua", "ip4", "local_ip4", "nics", 4, false, "storage_params", "storage_secrets",
         "10.0.0.2", ["dev"], "system.slice", 0, 1, multiqueue: true,
       )
+    end
+
+    it "only does what comes after the start if the VM already runs" do
+      expect(vs).to receive(:vm_pid).and_return(123)
+      [:setup_networking, :hugepages, :storage, :prepare_gpus, :allow_iommufd, :start_systemd_unit].each { |step| expect(vs).not_to receive(step) }
+      expect(vs).to receive(:reconnect_netns).with(123).ordered
+      expect(vs).to receive(:update_via_routes).with("nics").ordered
+      expect(vs).to receive(:enable_bursting).with("some_slice.slice", 200).ordered
+
+      vs.recreate_unpersisted(
+        "gua", "ip4", "local_ip4", "nics", 4, false, "storage_params", "storage_secrets",
+        "10.0.0.2", ["dev"], "some_slice.slice", 200, 1, multiqueue: true,
+      )
+    end
+  end
+
+  describe "#vm_pid" do
+    it "returns the process id of a running VM, and nil otherwise" do
+      expect(vs).to receive(:_run_command).with("systemctl", "show", "-p", "MainPID", "--value", "test").and_return("123\n", "0\n")
+      expect(vs.vm_pid).to eq 123
+      expect(vs.vm_pid).to be_nil
+    end
+  end
+
+  describe "#reconnect_netns" do
+    it "changes nothing if the VM runs in the network namespace with its name" do
+      expect(File).to receive(:identical?).with("/var/run/netns/test", "/proc/123/ns/net").and_return(true)
+      expect(vs).not_to receive(:_run_command)
+      vs.reconnect_netns(123)
+    end
+
+    it "gives the name back to the network namespace that the VM runs in" do
+      expect(File).to receive(:identical?).with("/var/run/netns/test", "/proc/123/ns/net").and_return(false)
+      expect(vs).to receive(:_run_command).with("ip", "netns", "del", "test").ordered
+      expect(vs).to receive(:_run_command).with("ip", "netns", "attach", "test", "123").ordered
+      expect(vs).to receive(:_run_command).with("systemctl", "try-restart", "test-dnsmasq", expect: [0, 5]).ordered
+      expect(vs).to receive(:_run_command).with("systemctl", "try-restart", "test-metadata-endpoint", expect: [0, 5]).ordered
+      vs.reconnect_netns(123)
     end
   end
 
@@ -713,6 +753,7 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:routes4).with(ip4, "local_ip4", [])
       expect(vs).to receive(:write_nftables_conf).with(ip4, "local_ip4", gua, [])
       expect(vs).to receive(:forwarding)
+      expect(vs).to receive(:restart_netns_services)
 
       expect(vps).to receive(:write_guest_ephemeral).with(guest_ephemeral.to_s)
       expect(vps).to receive(:write_clover_ephemeral).with(clover_ephemeral.to_s)
@@ -727,6 +768,7 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:setup_taps_6).with(gua, [], "10.0.0.2")
       expect(vs).to receive(:routes4).with(nil, "local_ip4", [])
       expect(vs).to receive(:forwarding)
+      expect(vs).to receive(:restart_netns_services)
       expect(vs).to receive(:write_nftables_conf)
 
       vs.setup_networking(true, gua, "", "local_ip4", [], false, "10.0.0.2", multiqueue: false)
@@ -742,6 +784,7 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:setup_taps_6).with(gua, [], "10.0.0.2")
       expect(vs).to receive(:routes4).with(nil, "local_ip4", [])
       expect(vs).to receive(:forwarding)
+      expect(vs).to receive(:restart_netns_services)
       expect(vs).to receive(:write_nftables_conf)
 
       vs.setup_networking(false, gua, "", "local_ip4", [], false, "10.0.0.2", multiqueue: false)
@@ -761,6 +804,7 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:setup_taps_6).with(gua, [], "10.0.0.2")
       expect(vs).to receive(:routes4).with(nil, "local_ip4", [])
       expect(vs).to receive(:forwarding)
+      expect(vs).to receive(:restart_netns_services)
       expect(vs).to receive(:write_nftables_conf)
 
       vs.setup_networking(false, gua, "", "local_ip4", [], false, "10.0.0.2", multiqueue: false)
@@ -2045,9 +2089,31 @@ NFTABLES_CONF
   end
 
   describe "#interfaces" do
+    before { allow(vs).to receive(:vm_pid).and_return(nil) }
+
+    it "doesn't touch the network of a running VM" do
+      expect(vs).to receive(:vm_pid).and_return(123)
+      expect(vs).not_to receive(:_run_command)
+      expect { vs.interfaces([], false) }.to raise_error("The network of a running VM can't be built again")
+    end
+
+    it "deletes the interface of an earlier attempt that stays because a process runs in its namespace" do
+      expect(vs).to receive(:_run_command).with("ip", "netns", "del", "test").ordered
+      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(true).exactly(6).times
+      expect(vs).to receive(:sleep).with(0.1).exactly(5).times
+      expect(vs).to receive(:_run_command).with("ip", "link", "del", "vethotest", expect: [0, 1]).ordered
+      expect(vs).to receive(:_run_command).with("ip", "netns", "add", "test").ordered
+      expect(vs).to receive(:_run_command).with("ip", "-n", "test", "link", "set", "lo", "up").ordered
+      expect(vs).to receive(:gen_mac).and_return("00:00:00:00:00:00").at_least(:once)
+      expect(vs).to receive(:_run_command).with("ip", "link", "add", "vethotest", "addr", "00:00:00:00:00:00", "type", "veth", "peer", "name", "vethitest", "addr", "00:00:00:00:00:00", "netns", "test").ordered
+      expect(VethGroSetup).to receive(:maybe_enable_vm).with("test")
+      expect(CsumGuardSetup).to receive(:maybe_attach_vm).with("test", [])
+      vs.interfaces([], false)
+    end
+
     it "can setup interfaces without multiqueue" do
       expect(vs).to receive(:_run_command).with("ip", "netns", "del", "test")
-      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(true, false)
+      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(true, false, false)
       expect(vs).to receive(:sleep).with(0.1).once
 
       expect(vs).to receive(:_run_command).with("ip", "netns", "add", "test")
@@ -2064,7 +2130,7 @@ NFTABLES_CONF
 
     it "can setup interfaces with multiqueue" do
       expect(vs).to receive(:_run_command).with("ip", "netns", "del", "test")
-      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(false)
+      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(false).twice
 
       expect(vs).to receive(:_run_command).with("ip", "netns", "add", "test")
       expect(vs).to receive(:_run_command).with("ip", "-n", "test", "link", "set", "lo", "up")
@@ -2087,7 +2153,7 @@ NFTABLES_CONF
       expect(vs).to receive(:_run_command).with("ip", "netns", "del", "test").and_raise(
         CommandFail.new("", "", 'Cannot remove namespace file "/var/run/netns/test": No such file or directory'),
       )
-      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(false)
+      expect(File).to receive(:exist?).with("/sys/class/net/vethotest").and_return(false).twice
       expect(vs).to receive(:_run_command).with("ip", "netns", "add", "test")
       expect(vs).to receive(:_run_command).with("ip", "-n", "test", "link", "set", "lo", "up")
       expect(vs).to receive(:gen_mac).and_return("00:00:00:00:00:00").at_least(:once)

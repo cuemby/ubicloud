@@ -80,15 +80,56 @@ class VmSetup
   def recreate_unpersisted(gua, ip4, local_ip4, nics, mem_gib, ndp_needed, storage_params,
     storage_secrets, dns_ipv4, pci_devices, slice_name, cpu_burst_percent_limit, gpu_partition_id, multiqueue:)
 
-    setup_networking(true, gua, ip4, local_ip4, nics, ndp_needed, dns_ipv4, multiqueue: multiqueue)
-    hugepages(mem_gib)
-    storage(storage_params, storage_secrets, false)
-    prepare_gpus(pci_devices, gpu_partition_id)
-    allow_iommufd(pci_devices)
-    start_systemd_unit
+    # This can run again when the VM has already been started, for example
+    # after the host rebooted twice in a row. The VM is started last, so what it
+    # needs is there, and building it again would disconnect the VM.
+    if (pid = vm_pid)
+      reconnect_netns(pid)
+    else
+      setup_networking(true, gua, ip4, local_ip4, nics, ndp_needed, dns_ipv4, multiqueue: multiqueue)
+      hugepages(mem_gib)
+      storage(storage_params, storage_secrets, false)
+      prepare_gpus(pci_devices, gpu_partition_id)
+      allow_iommufd(pci_devices)
+      start_systemd_unit
+    end
     update_via_routes(nics)
 
     enable_bursting(slice_name, cpu_burst_percent_limit) unless cpu_burst_percent_limit == 0
+  end
+
+  # The process id of the VM, or nil if it isn't running.
+  def vm_pid
+    pid = r("systemctl", "show", "-p", "MainPID", "--value", @vm_name).to_i
+    pid unless pid == 0
+  end
+
+  # Earlier versions could take the name of the network namespace away from a
+  # running VM and give it to a new, empty one. The VM stayed connected, but
+  # changes to its firewall no longer reached it. Give the name back, which
+  # doesn't interrupt the VM.
+  def reconnect_netns(pid)
+    return if File.identical?("/var/run/netns/#{@vm_name}", "/proc/#{pid}/ns/net")
+
+    delete_netns
+    r "ip", "netns", "attach", @vm_name, pid.to_s
+    restart_netns_services
+  end
+
+  def delete_netns
+    r "ip", "netns", "del", @vm_name
+  rescue CommandFail => ex
+    raise unless /Cannot remove namespace file ".*": No such file or directory/.match?(ex.stderr)
+  end
+
+  # These services keep running in the network namespace they were started in,
+  # also when its name goes to another one. Restart those that run. systemctl
+  # exits 5 if the VM doesn't have the service (yet), and then restarts none of
+  # the others it was given, so there is one command for each.
+  def restart_netns_services
+    %w[dnsmasq metadata-endpoint].each do |service|
+      r "systemctl", "try-restart", "#{@vm_name}-#{service}", expect: [0, 5]
+    end
   end
 
   def restart(slice_name, cpu_burst_percent_limit)
@@ -141,6 +182,7 @@ class VmSetup
     routes4(ip4, local_ip4, nics)
     write_nftables_conf(ip4, local_ip4, gua, nics)
     forwarding
+    restart_netns_services
   end
 
   def unblock_ip4(ip4)
@@ -177,12 +219,7 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
 
   def purge_network
     block_ip4
-
-    begin
-      r "ip", "netns", "del", @vm_name
-    rescue CommandFail => ex
-      raise unless /Cannot remove namespace file ".*": No such file or directory/.match?(ex.stderr)
-    end
+    delete_netns
   end
 
   def purge_without_network
@@ -283,17 +320,17 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
   end
 
   def interfaces(nics, multiqueue)
+    # Without its network namespace and vetho interface, a running VM would be
+    # cut off until it is restarted.
+    fail "The network of a running VM can't be built again" if vm_pid
+
     # We first delete the network namespace for idempotency. Instead
     # we could catch various exceptions for each command run, and if
     # the error message matches certain text, we could resume. But
     # the "ip link add" step generates the MAC addresses randomly,
     # which makes it unsuitable for error message matching. Deleting
     # and recreating the network namespace seems easier and safer.
-    begin
-      r "ip", "netns", "del", @vm_name
-    rescue CommandFail => ex
-      raise unless /Cannot remove namespace file ".*": No such file or directory/.match?(ex.stderr)
-    end
+    delete_netns
 
     # After the above deletion, the vetho interface may still exist because the
     # namespace deletion does not handle related interface deletion
@@ -307,6 +344,13 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
       else
         break
       end
+    end
+
+    # The namespace, and so the interface, stays for as long as a process runs
+    # in it, such as the dnsmasq of an earlier attempt that was interrupted. ip
+    # exits 1 if the interface has just disappeared.
+    if File.exist?("/sys/class/net/vetho#{@vm_name}")
+      r "ip", "link", "del", "vetho#{@vm_name}", expect: [0, 1]
     end
 
     r "ip", "netns", "add", @vm_name
