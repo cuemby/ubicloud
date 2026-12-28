@@ -44,7 +44,8 @@ Without a zone, most things still work by address: PostgreSQL customers
 get the server's address as their host, IPv4 if it has one
 (`PostgresResource#hostname`),
 and the service clusters use certificates from their own private
-authority. What does need a zone is anything signed by a public CA: see
+authority. What does need a zone is Kubernetes clusters, whose nodes join by
+name, and anything signed by a public CA: see
 [ACME certificates](#acme-certificates).
 
 ### Names of virtual machines

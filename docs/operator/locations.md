@@ -137,11 +137,11 @@ the location, and an `ubuntu-resolute` image on a host.
 
 ## Service virtual machines without IPv4
 
-PostgreSQL servers and the virtual machines that the cloud runs for itself
-get a public IPv4 address each by default. A virtual machine with an IPv4
-address is only placed on a host with a free address in a routed IPv4
-subnet, so in a location whose hosts have no such subnets, none of them can
-be created.
+PostgreSQL servers, Kubernetes nodes and the virtual machines that the cloud
+runs for itself get a public IPv4 address each by default. A virtual machine
+with an IPv4 address is only placed on a host with a free address in a
+routed IPv4 subnet, so in a location whose hosts have no such subnets, none
+of them can be created.
 
 Turn `service_vm_ipv4` off to create them with an IPv6 address only:
 
