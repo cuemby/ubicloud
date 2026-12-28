@@ -20,7 +20,7 @@ class Clover
 
     r.web do
       r.post true do
-        handle_validation_failure("postgres/create")
+        handle_validation_failure(postgres_create_template)
         # Skip security check to allow this, as Postgres resources perform their
         # own location validation based on option trees.
         @location ||= ::Location[typecast_params.ubid_uuid("location")]
@@ -29,7 +29,7 @@ class Clover
 
       r.get "create" do
         authorize("Postgres:create", @project)
-        view "postgres/create"
+        view postgres_create_template
       end
     end
   end

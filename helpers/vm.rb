@@ -172,6 +172,17 @@ class Clover
     end
   end
 
+  def vm_create_template
+    return "vm/create" unless Option.locations(visible_location_names: @project.visible_location_names).empty?
+
+    unavailable_template(
+      page_title: "Virtual Machines",
+      icon: "hero-server-stack",
+      title: "Virtual machines are not available here",
+      description: "No location currently offers virtual machines.",
+    )
+  end
+
   def generate_vm_options
     options = OptionTreeGenerator.new
 

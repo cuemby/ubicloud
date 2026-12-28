@@ -56,6 +56,11 @@ class Clover < Roda
     raise CloverError.new(400, nil, message)
   end
 
+  # The page shown instead of a create form when no location offers the service.
+  def unavailable_template(page_title:, icon:, title:, description:)
+    {template: "unavailable", locals: {page_title:, icon:, title:, description:}}
+  end
+
   def handle_validation_failure(template, &block)
     return unless web?
 

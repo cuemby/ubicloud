@@ -161,6 +161,11 @@ RSpec.describe Project do
     it "provides first location when location with highest available core capacity cannot be determined" do
       expect(project.default_location).to eq "eu-central-h1"
     end
+
+    it "returns nil when no location is visible" do
+      Location.dataset.update(visible: false)
+      expect(project.default_location).to be_nil
+    end
   end
 
   describe "#cutoff?" do

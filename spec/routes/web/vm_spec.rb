@@ -59,6 +59,64 @@ RSpec.describe Clover, "vm" do
     end
 
     describe "create" do
+      describe "without locations" do
+        def expect_unavailable
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Virtual Machines")
+          expect(page).to have_content "Virtual machines are not available here"
+          expect(page).to have_no_button "Create"
+        end
+
+        it "shows that virtual machines are not available" do
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/vm/create"
+          expect_unavailable
+
+          project.set_ff_gpu_vm(true)
+          visit "#{project.path}/vm/create?show_gpu=t"
+          expect_unavailable
+        end
+
+        it "still requires permission" do
+          Location.dataset.update(visible: false)
+          visit "#{project_wo_permissions.path}/vm/create"
+
+          expect(page.title).to eq("Ubicloud - Forbidden")
+          expect(page.status_code).to eq(403)
+        end
+
+        it "still shows the form if the project can use a hidden location" do
+          Location.dataset.update(visible: false)
+          project.set_ff_visible_locations ["latitude-fra"]
+          visit "#{project.path}/vm/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Create Virtual Machine")
+        end
+
+        it "does not create a virtual machine from a form opened earlier" do
+          visit "#{project.path}/vm/create"
+          fill_in "Name", with: "dummy-vm"
+          fill_in "SSH Public Key", with: "a a"
+          choose option: Location::HETZNER_FSN1_UBID
+          Location.dataset.update(visible: false)
+          click_button "Create"
+
+          expect(page.status_code).to eq(404)
+          expect(Vm.count).to eq(0)
+        end
+
+        it "keeps existing virtual machines reachable" do
+          vm
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/vm"
+          click_link vm.name
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - #{vm.name}")
+        end
+      end
+
       it "can create new virtual machine" do
         project
 

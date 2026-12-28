@@ -104,6 +104,62 @@ RSpec.describe Clover, "firewall" do
     end
 
     describe "create" do
+      describe "without locations" do
+        it "shows that firewalls are not available" do
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/firewall/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Firewalls")
+          expect(page).to have_content "Firewalls are not available here"
+          expect(page).to have_no_button "Create"
+        end
+
+        it "still requires permission" do
+          Location.dataset.update(visible: false)
+          visit "#{project_wo_permissions.path}/firewall/create"
+
+          expect(page.title).to eq("Ubicloud - Forbidden")
+          expect(page.status_code).to eq(403)
+        end
+
+        it "does not create a firewall from a form opened earlier" do
+          visit "#{project.path}/firewall/create"
+          fill_in "Name", with: "dummy-fw"
+          fill_in "Description", with: "dummy-fw"
+          choose option: Location::HETZNER_FSN1_UBID
+          Location.dataset.update(visible: false)
+          click_button "Create"
+
+          expect(page.status_code).to eq(404)
+          expect(Firewall.count).to eq(0)
+        end
+
+        it "shows that firewalls are not available when a form opened earlier is invalid" do
+          project.set_ff_visible_locations ["hetzner-fsn1"]
+          visit "#{project.path}/firewall/create"
+          fill_in "Name", with: "Invalid Name"
+          fill_in "Description", with: "dummy-fw"
+          choose option: Location::HETZNER_FSN1_UBID
+          Location.dataset.update(visible: false)
+          click_button "Create"
+
+          expect(page.status_code).to eq(400)
+          expect(page).to have_content "Firewalls are not available here"
+          expect(Firewall.count).to eq(0)
+        end
+
+        it "keeps existing firewalls reachable" do
+          firewall
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/firewall"
+          click_link firewall.name
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - #{firewall.name}")
+        end
+      end
+
       it "can create new firewall" do
         project
         visit "#{project.path}/firewall/create"

@@ -88,6 +88,51 @@ RSpec.describe Clover, "machine-image" do
         u
       }
 
+      describe "without locations" do
+        it "shows that machine images are not available" do
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/machine-image/create"
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - Machine Images")
+          expect(page).to have_content "Machine images are not available here"
+          expect(page).to have_no_button "Create"
+        end
+
+        it "still requires permission" do
+          project
+          Location.dataset.update(visible: false)
+          AccessControlEntry.dataset.destroy
+          visit "#{project.path}/machine-image/create"
+
+          expect(page.title).to eq("Ubicloud - Forbidden")
+          expect(page.status_code).to eq(403)
+        end
+
+        it "does not create a machine image from a form opened earlier" do
+          source_vm
+          visit "#{project.path}/machine-image/create"
+          fill_in "Name", with: "new-mi"
+          choose option: Location::HETZNER_FSN1_UBID
+          select source_vm.name, from: "vm"
+          Location.dataset.update(visible: false)
+          click_button "Create"
+
+          expect(page.status_code).to eq(404)
+          expect(MachineImage.count).to eq(0)
+        end
+
+        it "keeps existing machine images reachable" do
+          mi_version_metal
+          Location.dataset.update(visible: false)
+          visit "#{project.path}/machine-image"
+          click_link mi.name
+
+          expect(page.status_code).to eq(200)
+          expect(page.title).to eq("Ubicloud - #{mi.name}")
+        end
+      end
+
       it "creates a machine image from a stopped VM" do
         MachineImageStore.create(project_id: project.id, location_id:, provider: "r2", region: "auto",
           endpoint: "https://r2.cloudflare.com/", bucket: "test-bucket", access_key: "ak", secret_key: "sk")

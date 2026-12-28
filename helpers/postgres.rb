@@ -124,6 +124,17 @@ class Clover
     end
   end
 
+  def postgres_create_template
+    return "postgres/create" unless PostgresResource.postgres_locations(@project).empty?
+
+    unavailable_template(
+      page_title: "PostgreSQL Databases",
+      icon: "hero-circle-stack",
+      title: "PostgreSQL is not available here",
+      description: "No location currently offers PostgreSQL databases.",
+    )
+  end
+
   def postgres_option_metadata(option_tree)
     valid = OptionTreeGenerator.collect_valid_values(option_tree)
     {

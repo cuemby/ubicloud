@@ -17,14 +17,14 @@ class Clover
         end
 
         r.post do
-          handle_validation_failure("machine_image/create")
+          handle_validation_failure(machine_image_create_template)
           machine_image_post(typecast_params.nonempty_str!("name"))
         end
       end
 
       r.get "create" do
         authorize("MachineImage:create", @project)
-        view "machine_image/create"
+        view machine_image_create_template
       end
     end
   end
