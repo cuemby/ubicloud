@@ -121,6 +121,8 @@ class Clover
           end
 
           lb.incr_update_load_balancer
+          # The firewall rules contain the ports of the load balancer.
+          lb.private_subnet.incr_update_firewall_rules
           if cert_enablement_changed
             cert_enabled ? lb.enable_cert_server : lb.disable_cert_server
           end

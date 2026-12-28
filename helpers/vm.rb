@@ -67,10 +67,11 @@ class Clover
     end
 
     assemble_params = typecast_params.convert!(symbolize: true) do |tp|
-      tp.nonempty_str(["size", "unix_user", "boot_image", "private_subnet_id", "gpu", "init_script"])
+      tp.nonempty_str(["size", "unix_user", "boot_image", "private_subnet_id", "gpu"])
       tp.pos_int("storage_size")
       tp.bool("enable_ip4")
     end
+    assemble_params[:init_script] = init_script_param
     assemble_params.compact!
 
     # Web-only: translate the MI sentinel into "<name>@latest". API/CLI

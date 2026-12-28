@@ -404,8 +404,17 @@ elements = {2a00:1450:400e:811::200e/128}
     ip6 daddr ::/0 icmpv6 type echo-reply counter accept
 
     # Allow load balancer traffic
+# The replies of the other VMs of the load balancer to requests that this
+# VM's load balancer passed on to them. They leave for the client, so the
+# rules for return traffic to the VM's own addresses don't match them.
 ip saddr . tcp sport { 10.0.0.2 . 443 } ct state established,related,new counter accept
 ip6 saddr . tcp sport { fd00::2 . 443 } ct state established,related,new counter accept
+
+# The requests that the other VMs of the load balancer pass on to this VM.
+# They come from the private address of the other VM, with any source port,
+# and are already translated to the application port.
+ip saddr . tcp dport { 10.0.0.2 . 8443 } ct state established,related,new counter accept
+ip6 saddr . tcp dport { fd00::2 . 8443 } ct state established,related,new counter accept
 
 # The traffic that is routed to the local VM from the load balancer
 # is marked with 0x00B1C100D. We need to allow this traffic to
@@ -562,6 +571,15 @@ elements = {2a00:1450:400e:811::200e/128}
     ip6 daddr ::/0 icmpv6 type echo-reply counter accept
 
     # Allow load balancer traffic
+# The replies of the other VMs of the load balancer to requests that this
+# VM's load balancer passed on to them. They leave for the client, so the
+# rules for return traffic to the VM's own addresses don't match them.
+
+
+
+# The requests that the other VMs of the load balancer pass on to this VM.
+# They come from the private address of the other VM, with any source port,
+# and are already translated to the application port.
 
 
 
@@ -576,6 +594,74 @@ meta mark 0x00B1C100D ip6 saddr . tcp dport @allowed_ipv6_lb_dest_set ct state e
 ADD_RULES
 
       expect { nx.update_firewall_rules }.to exit({"msg" => "firewall rule is added"})
+    end
+
+    describe "requests passed on by other VMs of the load balancer" do
+      let(:lb) { Prog::Vnet::LoadBalancerNexus.assemble_with_multiple_ports(ps.id, name: "test-lb", ports: [[80, 8080]]).subject }
+
+      def create_neighbor(num)
+        create_vm(name: "neighbor-#{num}", vm_host_id: vmh.id, project_id: project.id).tap do |neighbor|
+          Nic.create(
+            private_subnet_id: ps.id,
+            vm_id: neighbor.id,
+            private_ipv4: "10.0.0.#{num}/32",
+            private_ipv6: "fd10:9b0b:6b4b:8fbb:#{num}::/79",
+            mac: "00:00:00:00:00:0#{num}",
+            name: "nic#{num}",
+            state: "active",
+          )
+        end
+      end
+
+      def allowed_requests
+        prog = described_class.new(Strand[@st.id])
+        ruleset = nil
+        expect(prog.vm.vm_host.sshable).to receive(:_cmd) { |_, stdin:, **| ruleset = stdin }
+        expect { prog.update_firewall_rules }.to exit({"msg" => "firewall rule is added"})
+        ruleset.scan(/^(ip6?) saddr \. tcp dport \{ (.*) \} ct state established,related,new counter accept$/).to_h { |family, elements| [family, elements.split(", ")] }
+      end
+
+      before do
+        lb.add_vm(vm)
+        lb.add_vm(create_neighbor(2))
+      end
+
+      it "allows only VMs of the same load balancer, and only its application ports" do
+        create_neighbor(3)
+        other_lb = Prog::Vnet::LoadBalancerNexus.assemble(ps.id, name: "other-lb", src_port: 80, dst_port: 9090).subject
+        other_lb.add_vm(create_neighbor(4))
+
+        expect(allowed_requests).to eq({
+          "ip" => ["10.0.0.2 . 8080"],
+          "ip6" => ["fd10:9b0b:6b4b:8fbb:2::2 . 8080"],
+        })
+      end
+
+      it "follows VMs that join and leave the load balancer" do
+        neighbor = create_neighbor(3)
+        lb.add_vm(neighbor)
+        expect(allowed_requests["ip"]).to contain_exactly("10.0.0.2 . 8080", "10.0.0.3 . 8080")
+
+        lb.remove_vm(neighbor)
+        expect(allowed_requests["ip"]).to eq ["10.0.0.2 . 8080"]
+      end
+
+      it "follows the ports, and lists an application port that several of them share once" do
+        lb.add_port(443, 8080)
+        lb.add_port(8443, 9443)
+        expect(allowed_requests["ip"]).to contain_exactly("10.0.0.2 . 8080", "10.0.0.2 . 9443")
+
+        lb.remove_port(lb.ports_dataset.first(src_port: 8443))
+        expect(allowed_requests["ip"]).to eq ["10.0.0.2 . 8080"]
+      end
+
+      it "allows only the address family that the load balancer uses" do
+        lb.update(stack: "ipv4")
+        expect(allowed_requests.keys).to eq ["ip"]
+
+        lb.update(stack: "ipv6")
+        expect(allowed_requests.keys).to eq ["ip6"]
+      end
     end
 
     it "does not pass elements if there are not fw rules and ipv6 is disabled" do

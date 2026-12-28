@@ -15,7 +15,7 @@ class Clover
     tags = typecast_params.array(:Hash, "tags", [])
     with_firewall_rules = !typecast_params.bool("restrict_by_default")
     private_subnet_name = typecast_params.nonempty_str("private_subnet_name") if api?
-    init_script = typecast_params.nonempty_str("init_script")
+    init_script = init_script_param
 
     postgres_params = {
       "location" => @location,

@@ -2411,6 +2411,7 @@ button.button svg {
       font-size: 0.875rem;
       line-height: 1.25rem;
       color: var(--text-strong);
+      overflow-wrap: anywhere;
 
       @media (width >= 640px) {
         grid-column: span 2 / span 2;

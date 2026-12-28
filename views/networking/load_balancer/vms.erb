@@ -1,16 +1,25 @@
-<% ds = @lb.private_subnet.vms_dataset.eager(:location)
-  if @lb.stack == "ipv4" || @lb.stack == "dual"
-    ds = ds.where(Sequel[:vm][:ip4_enabled] => true)
-  end
-  attachable_vms = dataset_authorize(ds, "Vm:view")
+<% attachable_vms = dataset_authorize(@lb.private_subnet.vms_dataset.eager(:location), "Vm:view")
     .unattached_to_load_balancer(@project)
     .all
+if @lb.ipv4_enabled?
+  attachable_vms, vms_without_ipv4 = attachable_vms.partition(&:ip4_enabled)
+  only_vms_without_ipv4 = attachable_vms.empty? && !vms_without_ipv4.empty?
+end
 load_balancer_path = "#{@project.path}#{@lb.path}"
 edit_perm = has_permission?("LoadBalancer:edit", @lb) %>
 
 <section>
   <div class="section-header">
-    <h3>Attached VMs</h3>
+    <div>
+      <h3>Attached VMs</h3>
+
+      <% if edit_perm && only_vms_without_ipv4 %>
+        <p>
+          Only virtual machines with public IPv4 can be attached to this load balancer, and the unattached ones in its
+          private subnet don't have it. To use them, create a load balancer with the IPv6 stack.
+        </p>
+      <% end %>
+    </div>
   </div>
 
   <div class="card">
