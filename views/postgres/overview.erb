@@ -27,7 +27,10 @@
     location_details, provider = if vm.aws_instance
       [vm.aws_instance.az_id, "AWS"]
     else
-      [@pg.location.ui_name, @pg.location.provider.capitalize]
+      [
+        @pg.location.ui_name,
+        (@pg.location.provider == "ubicloud") ? Config.product_name : @pg.location.provider.capitalize
+      ]
     end
     fallback_type_subtext = if @pg.representative_server.fallback_active?
       "<br><span class=\"pending\">Fallback from #{h(@pg.target_vm_size)}</span>"

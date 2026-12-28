@@ -35,9 +35,25 @@ class Prog::Vnet::Metal::UpdateFirewallRules < Prog::Base
       allow_ipv4_lb_neigh_incoming = ipv4_rules.any? ? "ip saddr . tcp sport { #{ipv4_rules.join(", ")} } ct state established,related,new counter accept" : ""
       allow_ipv6_lb_neigh_incoming = ipv6_rules.any? ? "ip6 saddr . tcp sport { #{ipv6_rules.join(", ")} } ct state established,related,new counter accept" : ""
 
+      # Different load balancer ports can have the same application port.
+      dst_ports = vm.load_balancer.ports.map { |p| p[:dst_port] }.uniq
+      ipv4_app_rules = vm.load_balancer.ipv4_enabled? ? neighbors.flat_map { |n| dst_ports.map { "#{n.private_ipv4} . #{it}" } } : []
+      ipv6_app_rules = vm.load_balancer.ipv6_enabled? ? neighbors.flat_map { |n| dst_ports.map { "#{n.private_ipv6} . #{it}" } } : []
+      allow_ipv4_lb_neigh_app = ipv4_app_rules.any? ? "ip saddr . tcp dport { #{ipv4_app_rules.join(", ")} } ct state established,related,new counter accept" : ""
+      allow_ipv6_lb_neigh_app = ipv6_app_rules.any? ? "ip6 saddr . tcp dport { #{ipv6_app_rules.join(", ")} } ct state established,related,new counter accept" : ""
+
       <<~LOAD_BALANCER_ALLOW_RULE
+# The replies of the other VMs of the load balancer to requests that this
+# VM's load balancer passed on to them. They leave for the client, so the
+# rules for return traffic to the VM's own addresses don't match them.
 #{allow_ipv4_lb_neigh_incoming}
 #{allow_ipv6_lb_neigh_incoming}
+
+# The requests that the other VMs of the load balancer pass on to this VM.
+# They come from the private address of the other VM, with any source port,
+# and are already translated to the application port.
+#{allow_ipv4_lb_neigh_app}
+#{allow_ipv6_lb_neigh_app}
 
 # The traffic that is routed to the local VM from the load balancer
 # is marked with 0x00B1C100D. We need to allow this traffic to

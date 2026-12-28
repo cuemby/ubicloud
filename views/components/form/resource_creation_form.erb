@@ -70,7 +70,7 @@ let option_dirty = <%== allow_unescaped(JSON.generate(form_elements.map { it[:na
     when "radio_small_cards"
       locals = {name:, label:, options:, attributes:, description_html: element[:description_html], additional_element_html: element[:additional_element_html]}
     when "select"
-      locals = {name:, label:, options:, placeholder:, attributes:, description_html: element[:description_html]}
+      locals = {name:, label:, options:, selected: element[:selected], placeholder:, attributes:, description_html: element[:description_html]}
     when "checkbox"
       locals = {name:, label:, options:, description: element[:description]}
     when "text"

@@ -310,7 +310,7 @@ RSpec.describe Clover, "postgres" do
         choose option: Location::HETZNER_FSN1_UBID
         choose option: "standard-2"
         choose option: PostgresResource::HaType::NONE
-        fill_in "Initialization Script", with: "sudo whoami"
+        fill_in "Initialization Script", with: "sudo whoami\r\nsudo ls"
 
         click_button "Create"
 
@@ -318,7 +318,7 @@ RSpec.describe Clover, "postgres" do
         expect(page).to have_flash_notice("'#{name}' will be ready in a few minutes")
         expect(PostgresResource.count).to eq(1)
         expect(PostgresResource.first.project_id).to eq(project.id)
-        expect(PostgresResource.first.init_script.init_script).to eq("sudo whoami")
+        expect(PostgresResource.first.init_script.init_script).to eq("sudo whoami\nsudo ls")
       end
 
       it "can create new PostgreSQL database without firewall rules" do
@@ -502,6 +502,16 @@ RSpec.describe Clover, "postgres" do
         expect(page).to have_content "usw2-az2 (AWS)"
       end
 
+      it "shows the product name for our own locations, and the provider for others" do
+        allow(Config).to receive(:product_name).and_return("Example Cloud")
+        visit "#{project.path}#{pg.path}/overview"
+        expect(page).to have_content "#{pg.location.ui_name} (Hetzner)"
+
+        pg.location.update(provider: "ubicloud")
+        page.refresh
+        expect(page).to have_content "#{pg.location.ui_name} (Example Cloud)"
+      end
+
       it "shows the creation time on the overview page" do
         visit "#{project.path}#{pg.path}/overview"
         expect(page).to have_content "Created #{pg.created_at.utc.strftime("%b %d, %Y")}"
@@ -679,12 +689,12 @@ RSpec.describe Clover, "postgres" do
         project.set_ff_postgres_init_script(true)
         visit "#{project.path}#{pg.path}/settings"
         expect(page).to have_content "Initialization Script"
-        fill_in "init_script", with: "sudo ls"
+        fill_in "init_script", with: "sudo ls\r\nsudo id"
 
         click_button "Update"
 
         pg.reload
-        expect(pg.init_script.init_script).to eq("sudo ls")
+        expect(pg.init_script.init_script).to eq("sudo ls\nsudo id")
       end
 
       it "shows an initialization script that contains non-ASCII characters" do

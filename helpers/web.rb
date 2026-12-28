@@ -52,6 +52,13 @@ class Clover < Roda
     PostgresResource::HaType::SYNC => "Active (2 standbys with synchronous replication)",
   }.freeze
 
+  # Browsers submit the line breaks of a textarea as CRLF, which breaks scripts.
+  # The API stores scripts as they are sent.
+  def init_script_param
+    init_script = typecast_params.nonempty_str("init_script")
+    web? ? init_script&.gsub("\r\n", "\n") : init_script
+  end
+
   def raise_web_error(message)
     raise CloverError.new(400, nil, message)
   end

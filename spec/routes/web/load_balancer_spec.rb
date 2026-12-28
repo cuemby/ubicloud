@@ -161,6 +161,63 @@ RSpec.describe Clover, "load balancer" do
         expect(page).to have_content "Private subnet not found"
       end
 
+      describe "defaults" do
+        let(:ps) { Prog::Vnet::SubnetNexus.assemble(project.id, name: "dummy-ps-1", location_id: Location::HETZNER_FSN1_ID).subject }
+
+        def selected_stack
+          visit "#{project.path}/load-balancer/create"
+          page.find_field("stack").all("option[selected]").map(&:text)
+        end
+
+        it "selects IPv6 only if VMs have no public IPv4" do
+          expect(selected_stack).to eq []
+
+          ps
+          expect(selected_stack).to eq []
+
+          ps.location.update(service_vm_ipv4: false)
+          expect(selected_stack).to eq ["IPv6"]
+
+          vm = Prog::Vm::Nexus.assemble("k y", project.id, name: "dummy-vm-1", private_subnet_id: ps.id, enable_ip4: true).subject
+          expect(selected_stack).to eq []
+
+          ps.location.update(service_vm_ipv4: true)
+          vm.update(ip4_enabled: false)
+          expect(selected_stack).to eq ["IPv6"]
+        end
+
+        it "keeps the submitted stack if the form is shown again" do
+          Prog::Vm::Nexus.assemble("k y", project.id, name: "dummy-vm-1", private_subnet_id: ps.id, enable_ip4: false)
+          expect(selected_stack).to eq ["IPv6"]
+
+          fill_in "Name", with: "invalid name"
+          fill_in "Load Balancer Port", with: 80
+          fill_in "Application Port", with: 8000
+          select ps.name, from: "private_subnet_id"
+          select "IPv4", from: "stack"
+          click_button "Create"
+
+          expect(page).to have_content "Name must only contain"
+          expect(page).to have_select("stack", selected: "IPv4")
+        end
+
+        it "enables the SSL certificate only if certificates can be made" do
+          visit "#{project.path}/load-balancer/create"
+          expect(page).to have_unchecked_field("Enable SSL Certificate")
+
+          allow(Config).to receive_messages(load_balancer_service_project_id: project.id, load_balancer_service_hostname_v2: "lb.example.com")
+          DnsZone.create(name: "lb.example.com", project_id: project.id)
+          page.refresh
+          expect(page).to have_checked_field("Enable SSL Certificate")
+        end
+
+        it "enables the SSL certificate in development, where certificates are self-signed" do
+          allow(Config).to receive(:development?).and_return(true)
+          visit "#{project.path}/load-balancer/create"
+          expect(page).to have_checked_field("Enable SSL Certificate")
+        end
+      end
+
       it "only offers private subnets in locations open to new resources" do
         Prog::Vnet::SubnetNexus.assemble(project.id, name: "fsn1-ps", location_id: Location::HETZNER_FSN1_ID)
         Prog::Vnet::SubnetNexus.assemble(project.id, name: "hel1-ps", location_id: Location::HETZNER_HEL1_ID)
@@ -327,6 +384,12 @@ RSpec.describe Clover, "load balancer" do
         lb.update(stack: "ipv4")
         page.refresh
         expect(page).to have_no_select("vm_id", with_options: [vm.name])
+        expect(page).to have_content "Only virtual machines with public IPv4 can be attached to this load balancer"
+
+        vm2 = Prog::Vm::Nexus.assemble("k y", project.id, name: "dummy-vm-2", private_subnet_id: ps.id, enable_ip4: true).subject
+        page.refresh
+        expect(page).to have_select("vm_id", options: ["Select a VM", vm2.name])
+        expect(page).to have_no_content "Only virtual machines with public IPv4"
       end
 
       it "can not attach vm when it is already attached to another load balancer" do

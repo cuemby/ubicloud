@@ -53,12 +53,32 @@ class Clover
     end
   end
 
+  # Whether VMs for a new load balancer can have public IPv4. The project's VMs show
+  # it. Without any, the locations of its private subnets do.
+  def load_balancer_vms_have_ipv4?(private_subnets)
+    return true if private_subnets.empty?
+
+    vms_ds = @project.vms_dataset.where(Sequel[:vm][:location_id] => private_subnets.map(&:location_id))
+    ip4_enabled = dataset_authorize(vms_ds, "Vm:view").select_map(Sequel[:vm][:ip4_enabled])
+    ip4_enabled = private_subnets.map { it.location.service_vm_ipv4 } if ip4_enabled.empty?
+    ip4_enabled.any?
+  end
+
+  # Certificates need a DNS zone, except in development, where they are self-signed.
+  def load_balancer_certs_available?
+    return true if Config.development?
+
+    !!LoadBalancer.new(hostname_version: Config.load_balancer_hostname_version_default).dns_zone
+  end
+
   def generate_load_balancer_options
     options = OptionTreeGenerator.new
     options.add_option(name: "name")
     options.add_option(name: "description")
     open_location_ids = Location.visible_or_for_project(@project.id, @project.visible_location_names).select(:id)
-    options.add_option(name: "private_subnet_id", values: dataset_authorize(@project.private_subnets_dataset.where(location_id: open_location_ids), "PrivateSubnet:view").map { {value: it.ubid, display_name: it.name} })
+    private_subnets = dataset_authorize(@project.private_subnets_dataset.where(location_id: open_location_ids), "PrivateSubnet:view").eager(:location).all
+    @default_stack = "ipv6" unless load_balancer_vms_have_ipv4?(private_subnets)
+    options.add_option(name: "private_subnet_id", values: private_subnets.map { {value: it.ubid, display_name: it.name} })
     options.add_option(name: "algorithm", values: ["Round Robin", "Hash Based"].map { {value: it.downcase.tr(" ", "_"), display_name: it} })
     options.add_option(name: "stack", values: LoadBalancer.stack_options.map { {value: it.downcase, display_name: it.gsub("ip", "IP")} })
     options.add_option(name: "src_port")

@@ -25,6 +25,11 @@ RSpec.describe Clover, "cli vm create" do
     expect(body).to eq "VM created with id: #{vm.ubid}\n"
   end
 
+  it "stores the line endings of the init script as they are sent" do
+    cli(%w[vm eu-central-h1/test-vm create -i] << "a\r\nb" << "a a")
+    expect(Vm.first.init_script.init_script).to eq "a\r\nb"
+  end
+
   it "creates vm with registered SSH public key and init script" do
     expect(Vm.count).to eq 0
     expect(PrivateSubnet.count).to eq 0

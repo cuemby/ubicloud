@@ -437,7 +437,7 @@ RSpec.describe Clover, "vm" do
         name = "dummy-vm"
         fill_in "Name", with: name
         fill_in "SSH Public Key", with: "a a"
-        fill_in "Init Script", with: "foo bar"
+        fill_in "Init Script", with: "echo foo\r\necho bar"
         choose option: Location::HETZNER_FSN1_UBID
         choose option: "ubuntu-jammy"
         choose option: "standard-2"
@@ -449,7 +449,7 @@ RSpec.describe Clover, "vm" do
         expect(Vm.count).to eq(1)
         expect(Vm.first.project_id).to eq(project.id)
         expect(Vm.first.private_subnets.first.id).not_to be_nil
-        expect(Vm.first.init_script.init_script).to eq "foo bar"
+        expect(Vm.first.init_script.init_script).to eq "echo foo\necho bar"
       end
 
       it "can create new virtual machine with public ipv4" do

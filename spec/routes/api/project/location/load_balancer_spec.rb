@@ -199,6 +199,18 @@ RSpec.describe Clover, "load-balancer" do
         expect(JSON.parse(last_response.body)["name"]).to eq("lb-1")
       end
 
+      it "updates the firewall rules when a port changes" do
+        lb.private_subnet.decr_update_firewall_rules
+        patch "/project/#{project.ubid}/location/#{TEST_LOCATION}/load-balancer/#{lb.name}", {
+          src_port: "80", dst_port: "9090",
+          health_check_endpoint: "/up", algorithm: "round_robin", vms: [], cert_enabled: false,
+        }.to_json
+
+        expect(last_response.status).to eq(200)
+        expect(lb.reload.dst_port).to eq(9090)
+        expect(lb.private_subnet.update_firewall_rules_set?).to be true
+      end
+
       it "fails for a health check endpoint with a URL glob" do
         patch "/project/#{project.ubid}/location/#{TEST_LOCATION}/load-balancer/#{lb.name}", {
           src_port: "80", dst_port: "8080",

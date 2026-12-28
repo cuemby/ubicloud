@@ -253,6 +253,17 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
     end
   end
 
+  describe "load balancer" do
+    it "wraps a long name and hostname inside the card on a phone" do
+      ps = Prog::Vnet::SubnetNexus.assemble(project.id, name: "ps", location_id: Location::HETZNER_FSN1_ID).subject
+      lb = Prog::Vnet::LoadBalancerNexus.assemble(ps.id, name: "a" * 63, src_port: 80, dst_port: 8080).subject
+      resize(390, 844)
+      visit "#{project.path}#{lb.path}/overview"
+      expect(page).to have_css("dd", text: lb.hostname)
+      expect(evaluate_script("[...document.querySelectorAll('.card > dl dd')].filter((dd) => dd.scrollWidth > dd.clientWidth).length")).to eq 0
+    end
+  end
+
   describe "access control" do
     it "adds new access control entries using the template row" do
       visit "#{project.path}/user/access-control"
