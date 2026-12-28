@@ -75,6 +75,38 @@ RSpec.describe Prog::Kubernetes::KubernetesNodeNexus do
       expect(node.vm.strand.stack[0]["exclude_host_ids"]).to eq []
     end
 
+    describe "with a control plane node on each of three hosts" do
+      let(:nodes) {
+        Array.new(3) { |i| KubernetesNode.create(vm_id: create_vm(name: "cp#{i}", vm_host_id: create_vm_host.id).id, kubernetes_cluster_id: kc.id) }
+      }
+      let(:host_ids) { nodes.map { it.vm.vm_host_id } }
+
+      def placement(name, **)
+        node = described_class.assemble(Config.kubernetes_service_project_id, sshable_unix_user: "ubi", name:, location_id: Location::HETZNER_FSN1_ID, size: "standard-2", storage_volumes: [{encrypted: true, size_gib: 40}], boot_image: "kubernetes-v1.33", enable_ip4: true, kubernetes_cluster_id: kc.id, **).subject
+        node.vm.strand.stack[0].values_at("exclude_host_ids", "avoid_host_ids").map(&:sort)
+      end
+
+      it "only uses the host of the node that is being replaced if there is no other" do
+        allow(Config).to receive(:allow_unspread_servers).and_return(false)
+
+        expect(placement("replacement", replaced_node_id: nodes[1].id)).to eq [[host_ids[0], host_ids[2]].sort, [host_ids[1]]]
+        expect(placement("addition")).to eq [host_ids.sort, []]
+      end
+
+      it "excludes the host of the replaced node if it has another control plane node" do
+        allow(Config).to receive(:allow_unspread_servers).and_return(false)
+        nodes[2].vm.update(vm_host_id: host_ids[1])
+
+        expect(placement("replacement", replaced_node_id: nodes[1].id)).to eq [host_ids.first(2).sort, []]
+      end
+
+      it "has no restrictions if servers don't have to be spread" do
+        allow(Config).to receive(:allow_unspread_servers).and_return(true)
+
+        expect(placement("replacement", replaced_node_id: nodes[1].id)).to eq [[], []]
+      end
+    end
+
     it "doesn't exclude hosts when creating worker nodes" do
       kn = Prog::Kubernetes::KubernetesNodepoolNexus.assemble(name: "np", node_count: 3, kubernetes_cluster_id: kc.id, target_node_size: "standard-2").subject
       host = create_vm_host

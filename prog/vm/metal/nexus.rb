@@ -11,7 +11,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
   CH_VERSION_OS_VERSIONS = ["46.0", "53.0"].to_h { [it, %w[ubuntu-24.04 ubuntu-26.04 debian-13].freeze] }.freeze
 
   subject_is :vm
-  frame_reader :distinct_storage_devices, :exclude_host_ids, :exclude_data_centers, :gpu_count, :gpu_device,
+  frame_reader :distinct_storage_devices, :exclude_host_ids, :avoid_host_ids, :exclude_data_centers, :gpu_count, :gpu_device,
     :force_host_id, :keep_ip4, :storage_volumes, :ch_version, :vnuma
   frame_accessor :reason_determined
 
@@ -121,6 +121,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
         family_filter:,
         vnuma: vnuma || false,
         keep_ip4: keep_ip4 || false,
+        **(avoid_host_ids ? {host_avoidance: avoid_host_ids} : {}),
       )
     rescue Scheduling::Allocator::HostsBusy
       Clog.emit("Hosts busy", {hosts_busy: {location: Location[vm.location_id].name, arch: vm.arch, family: vm.family}})

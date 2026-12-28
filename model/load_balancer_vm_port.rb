@@ -66,6 +66,12 @@ class LoadBalancerVmPort < Sequel::Model
     [cmd, kw]
   end
 
+  def update_state(state)
+    update(state:)
+    load_balancer.incr_update_load_balancer
+    load_balancer.incr_rewrite_dns_records if load_balancer.kubernetes_api_server?
+  end
+
   def check_pulse(session:, previous_pulse:)
     reading = check_probe(session, stack.to_sym)
     pulse = aggregate_readings(previous_pulse:, reading:)
@@ -73,13 +79,11 @@ class LoadBalancerVmPort < Sequel::Model
     time_passed_health_check_interval = Time.now - pulse[:reading_chg] > load_balancer.health_check_interval
 
     if state == "up" && pulse[:reading] == "down" && pulse[:reading_rpt] > load_balancer.health_check_down_threshold && time_passed_health_check_interval && !load_balancer.update_load_balancer_set?(cached: false)
-      update(state: "down")
-      load_balancer.incr_update_load_balancer
+      update_state("down")
     end
 
     if state == "down" && pulse[:reading] == "up" && pulse[:reading_rpt] > load_balancer.health_check_up_threshold && time_passed_health_check_interval && !load_balancer.update_load_balancer_set?(cached: false)
-      update(state: "up")
-      load_balancer.incr_update_load_balancer
+      update_state("up")
     end
 
     pulse

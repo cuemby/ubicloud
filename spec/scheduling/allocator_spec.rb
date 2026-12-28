@@ -874,6 +874,16 @@ RSpec.describe Scheduling::Allocator do
       expect(score_preference_met).to eq(score_no_preference)
       expect(score_preference_not_met).to eq(score_preference_met + 10)
     end
+
+    it "penalizes hosts to avoid" do
+      score = Al::Allocation.new(vmhds, req).score
+
+      req.host_avoidance = [VmHost.generate_uuid]
+      expect(Al::Allocation.new(vmhds, req).score).to eq(score)
+
+      req.host_avoidance = [vmhds[:vm_host_id]]
+      expect(Al::Allocation.new(vmhds, req).score).to eq(score + 10)
+    end
   end
 
   describe "VmHostAllocation" do

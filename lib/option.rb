@@ -18,8 +18,49 @@ module Option
     ["v1.37", "v1.36", "v1.35", "v1.34", "v1.33"].freeze
   end
 
-  def self.selectable_kubernetes_versions
-    kubernetes_versions.first(2)
+  # Without a location, this ignores whether there are node images.
+  def self.selectable_kubernetes_versions(location_id = nil)
+    versions = kubernetes_versions.first(2)
+    location_id ? kubernetes_versions_with_image(versions, location_id) : versions
+  end
+
+  def self.kubernetes_node_image_name(version)
+    "kubernetes-#{version.tr(".", "_")}"
+  end
+
+  def self.kubernetes_versions_with_image(versions, location_id)
+    kubernetes_versions_by_location(versions, [location_id])[location_id]
+  end
+
+  # The given versions that nodes in each location can start from. This follows
+  # Prog::Vm::Nexus.assemble, which uses the latest machine image of the service
+  # project, or else a boot image of the same name on a host. Installations
+  # without that project don't build node images here, so all versions are kept.
+  def self.kubernetes_versions_by_location(versions, location_ids)
+    project_id = Config.machine_images_service_project_id
+    return location_ids.to_h { [it, versions] } if project_id.nil? || versions.empty?
+
+    names = versions.map { kubernetes_node_image_name(it) }
+    machine_image_ready = MachineImage
+      .where(project_id:, name: names)
+      .eager(latest_version: :metal)
+      .all
+      .to_h { [[it.name, it.location_id], it.latest_version&.metal&.status == "ready"] }
+    boot_images = ::BootImage
+      .join(:vm_host, id: :vm_host_id)
+      .where(name: names, location_id: location_ids)
+      .exclude(activated_at: nil)
+      .select_map([:name, :location_id])
+
+    location_ids.to_h do |location_id|
+      search_ids = machine_image_search_locations(location_id)
+      available = versions.select do |version|
+        name = kubernetes_node_image_name(version)
+        image_location_id = search_ids.find { machine_image_ready.has_key?([name, it]) }
+        machine_image_ready[[name, image_location_id]] || boot_images.include?([name, location_id])
+      end
+      [location_id, available]
+    end
   end
 
   MACHINE_IMAGE_SEARCH_LOCATIONS = {

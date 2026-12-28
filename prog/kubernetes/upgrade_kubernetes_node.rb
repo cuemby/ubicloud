@@ -29,7 +29,7 @@ class Prog::Kubernetes::UpgradeKubernetesNode < Prog::Base
     new_frame = if kubernetes_nodepool
       {"nodepool_id" => kubernetes_nodepool.id}
     else
-      {}
+      {"replaced_node_id" => old_node_id}
     end
 
     bud Prog::Kubernetes::ProvisionKubernetesNode, new_frame

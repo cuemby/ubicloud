@@ -294,6 +294,55 @@ RSpec.describe Option do
     end
   end
 
+  describe ".selectable_kubernetes_versions" do
+    let(:project) { Project.create(name: "images") }
+    let(:location_id) { Location::HETZNER_FSN1_ID }
+    let(:versions) { described_class.selectable_kubernetes_versions }
+
+    def create_image(version, **)
+      create_machine_image_version_metal(project_id: project.id, name: described_class.kubernetes_node_image_name(version), set_latest_version: true, **)
+    end
+
+    it "has all versions if machine images are not used" do
+      expect(versions.size).to eq 2
+      expect(described_class.selectable_kubernetes_versions(location_id)).to eq versions
+    end
+
+    describe "with a machine images service project" do
+      before { allow(Config).to receive(:machine_images_service_project_id).and_return(project.id) }
+
+      it "only has versions with a ready machine image that the location can use" do
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq []
+
+        create_image(versions[1], location_id: Location::LEASEWEB_WDC02_ID)
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq []
+
+        metal = create_image(versions[1], location_id: Location::HETZNER_HEL1_ID)
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq [versions[1]]
+
+        metal.update(status: "creating")
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq []
+      end
+
+      it "follows the image of the location itself before that of another one" do
+        create_image(versions[0], location_id: Location::HETZNER_HEL1_ID)
+        MachineImage.create(name: described_class.kubernetes_node_image_name(versions[0]), project_id: project.id, arch: "x64", location_id:)
+
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq []
+        expect(described_class.selectable_kubernetes_versions(Location::HETZNER_HEL1_ID)).to eq [versions[0]]
+      end
+
+      it "has versions with an active boot image on a host of the location" do
+        boot_image = BootImage.create(vm_host_id: create_vm_host.id, name: described_class.kubernetes_node_image_name(versions[0]), version: "1", size_gib: 10)
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq []
+
+        boot_image.update(activated_at: Time.now)
+        expect(described_class.selectable_kubernetes_versions(location_id)).to eq [versions[0]]
+        expect(described_class.selectable_kubernetes_versions(Location::LEASEWEB_WDC02_ID)).to eq []
+      end
+    end
+  end
+
   describe "#kubernetes_upgrade_candidate" do
     it "returns upgrade version for upgradeable version" do
       expect(described_class.kubernetes_upgrade_candidate("v1.33")).to eq("v1.34")

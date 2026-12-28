@@ -92,11 +92,19 @@ clusters can still open them there, but cannot create more.
 
 ### Building node images before you offer Kubernetes
 
+If `MACHINE_IMAGES_SERVICE_PROJECT_ID` is set, customers can only choose
+Kubernetes versions that have a node image in the location, both for a new
+cluster and for an upgrade: the latest version of the machine image
+`kubernetes-v1_36`, for example, must be ready, or a host must have a boot
+image of that name. A location without any is not offered, and if no location
+has one, the console says so instead of showing the form. Without the setting,
+all versions are offered and you must make sure that the images exist.
+
 The admin site only builds Kubernetes node images for locations in
 `KUBERNETES_LOCATION_NAMES`, and customers see Kubernetes in a location as
-soon as the console has it in that list. To build the images first, set the
-variable only for a console, and leave the settings of the running processes
-as they are:
+soon as the console has it in that list and an image is ready. To build and
+test the images first, set the variable only for a console, and leave the
+settings of the running processes as they are:
 
 ```sh
 KUBERNETES_LOCATION_NAMES=example-loc1 bin/pry
@@ -140,6 +148,36 @@ It works if `cluster.reload.display_state` becomes `running`. Then remove it wit
 A build needs `KUBERNETES_SERVICE_PROJECT_ID`,
 `MACHINE_IMAGES_SERVICE_PROJECT_ID`, a machine image store of that project in
 the location, and an `ubuntu-resolute` image on a host.
+
+### Room for upgrades
+
+An upgrade replaces the nodes of a cluster one by one, and creates each new
+node before it removes the old one. Keep room for one more node on every host
+that runs control plane nodes: control plane nodes of a cluster must be on
+different hosts, so with 3 of them on 3 hosts, a new node only fits on the
+host of the node that it replaces. If there is another host with room, that
+one is used. New workers can be on any host.
+
+If there is no room, a new cluster or an upgrade waits until there is. The
+cluster's page then tells the customer that there is no room at the moment,
+and you get the page "No capacity left at ...".
+
+### When a host is lost
+
+While a whole host is lost, changes to load balancers that have a machine on
+that host are blocked, so new public services of clusters with a node there
+get no address until the host is back. The address of a control plane node on
+that host can also stay in the DNS name of the cluster's API until then, which
+makes some `kubectl` calls slow or fail.
+
+### Who can connect to clusters
+
+The API server's port, 443, and the port of every service of type
+`LoadBalancer` are open to everyone. Customers can't limit this:
+`loadBalancerSourceRanges` in a service has no effect, and there is no
+warning about it. Tell customers who need a limit to enforce it in the
+program itself. The API server still asks for the credentials in the
+kubeconfig.
 
 ## Service virtual machines without IPv4
 

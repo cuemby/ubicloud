@@ -199,6 +199,85 @@ RSpec.describe KubernetesCluster do
     it "returns nil when on latest version" do
       expect(kc.available_upgrade_version).to be_nil
     end
+
+    it "returns nil when the location has no node image for the next version" do
+      images_project = Project.create(name: "images")
+      allow(Config).to receive(:machine_images_service_project_id).and_return(images_project.id)
+      next_version, version = Option.selectable_kubernetes_versions
+      kc.update(version:)
+      expect(kc.available_upgrade_version).to be_nil
+      expect(kc.next_version).to eq next_version
+
+      create_machine_image_version_metal(project_id: images_project.id, name: Option.kubernetes_node_image_name(next_version), set_latest_version: true)
+      expect(kc.available_upgrade_version).to eq next_version
+    end
+  end
+
+  describe "#management_node" do
+    let(:nodes) {
+      Array.new(3) { |i|
+        vm = Prog::Vm::Nexus.assemble_with_sshable(project.id, name: "cp#{i}", private_subnet_id: kc.private_subnet_id).subject
+        KubernetesNode.create(vm_id: vm.id, kubernetes_cluster_id: kc.id, created_at: Time.now + i)
+      }
+    }
+    let(:lb) { Prog::Vnet::LoadBalancerNexus.assemble(kc.private_subnet_id, name: "api", src_port: 443, dst_port: 6443).subject }
+
+    before do
+      nodes.each { lb.add_vm(it.vm) }
+      kc.update(api_server_lb_id: lb.id)
+    end
+
+    def set_state(node, state)
+      lb.vm_ports_by_vm(node.vm).update(state:)
+    end
+
+    it "is the first node if it is up" do
+      nodes.each { set_state(it, "up") }
+      expect(kc.management_node).to eq nodes[0]
+    end
+
+    it "is the first node that is up if the first one is lost" do
+      set_state(nodes[2], "up")
+      expect(kc.management_node).to eq nodes[2]
+      expect(kc.sshable).to eq nodes[2].vm.sshable
+    end
+
+    it "is the first node if none is up" do
+      expect(kc.management_node).to eq nodes[0]
+    end
+
+    it "skips a node whose host is down, as its health checks stopped too" do
+      nodes.each { set_state(it, "up") }
+      host = create_vm_host
+      Strand.create_with_id(host, prog: "Vm::HostNexus", label: "wait")
+      nodes[0].vm.update(vm_host_id: host.id)
+      expect(kc.management_node).to eq nodes[0]
+
+      %w[unavailable prep_reboot reboot prep_hardware_reset hardware_reset].each do |label|
+        host.strand.update(label:)
+        expect(described_class[kc.id].management_node).to eq(nodes[1]), label
+      end
+
+      host.strand.update(label: "wait")
+      expect(described_class[kc.id].management_node).to eq nodes[0]
+    end
+  end
+
+  describe "#waiting_for_capacity?" do
+    let(:vm) { create_vm(created_at: Time.now - 120) }
+
+    before { KubernetesNode.create(vm_id: vm.id, kubernetes_cluster_id: kc.id) }
+
+    it "is true while a node could not be placed for a while" do
+      Strand.create_with_id(vm, prog: "Vm::Metal::Nexus", label: "start")
+      expect(kc.waiting_for_capacity?).to be false
+
+      vm.incr_waiting_for_capacity
+      expect(kc.waiting_for_capacity?).to be true
+
+      vm.update(created_at: Time.now)
+      expect(kc.waiting_for_capacity?).to be false
+    end
   end
 
   it "initiates a new health monitor session" do
@@ -431,7 +510,7 @@ RSpec.describe KubernetesCluster do
       vm = create_vm
       KubernetesNode.create(vm_id: vm.id, kubernetes_cluster_id: kc.id)
       Sshable.create_with_id(vm)
-      kc.cp_vms.first.sshable
+      kc.sshable
     }
 
     it "removes client certificate and key data from users and adds an RBAC token to users" do

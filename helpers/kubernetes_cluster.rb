@@ -7,7 +7,8 @@ class Clover
     check_cutoff
 
     version, target_node_size = typecast_params.nonempty_str!(["version", "worker_size"])
-    Validation.validate_kubernetes_version(version)
+    Validation.validate_kubernetes_location(@location.id)
+    Validation.validate_kubernetes_version(version, @location.id)
     node_count = typecast_params.pos_int("worker_nodes", 1)
     cp_node_count = typecast_params.pos_int("cp_nodes", 1)
     node_size = Validation.validate_vm_size(target_node_size, "x64")
@@ -85,7 +86,7 @@ class Clover
       paginated_result(dataset, Serializers::KubernetesCluster)
     else
       @kcs = dataset.all
-      if @kcs.empty? && !kubernetes_offered?
+      if @kcs.empty? && kubernetes_versions_by_location.empty?
         view "kubernetes-cluster/unavailable"
       elsif @kcs.empty? && has_project_permission("KubernetesCluster:create")
         view "kubernetes-cluster/create"
@@ -99,13 +100,22 @@ class Clover
     !Option.kubernetes_locations.empty?
   end
 
+  # Locations without a node image for any version can't create clusters.
+  def kubernetes_versions_by_location
+    @kubernetes_versions_by_location ||= begin
+      locations = Option.kubernetes_locations
+      versions = Option.kubernetes_versions_by_location(Option.selectable_kubernetes_versions, locations.map(&:id))
+      locations.to_h { [it, versions[it.id]] }.reject { |_, available| available.empty? }
+    end
+  end
+
   # Existing clusters stay reachable even if no location offers Kubernetes anymore.
   def show_kubernetes?
     kubernetes_offered? || !@project.kubernetes_clusters_dataset.empty?
   end
 
   def kubernetes_cluster_create_template
-    kubernetes_offered? ? "kubernetes-cluster/create" : "kubernetes-cluster/unavailable"
+    kubernetes_versions_by_location.any? ? "kubernetes-cluster/create" : "kubernetes-cluster/unavailable"
   end
 
   def generate_kubernetes_nodepool_options
@@ -122,8 +132,10 @@ class Clover
     options = OptionTreeGenerator.new
 
     options.add_option(name: "name")
-    options.add_option(name: "location", values: Option.kubernetes_locations)
-    options.add_option(name: "version", values: Option.selectable_kubernetes_versions)
+    options.add_option(name: "location", values: kubernetes_versions_by_location.keys)
+    options.add_option(name: "version", values: Option.selectable_kubernetes_versions, parent: "location") do |location, version|
+      kubernetes_versions_by_location[location].include?(version)
+    end
     options.add_option(name: "cp_nodes", values: Option::KubernetesCPOptions.map(&:cp_node_count), parent: "location")
     options.add_option(name: "worker_size", values: Option::VmSizes.select { it.visible && it.vcpus <= 16 }.map { it.display_name }, parent: "location") do |location, size|
       vm_size = Option::VmSizes.find { it.display_name == size && it.arch == "x64" }

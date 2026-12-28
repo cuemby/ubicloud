@@ -6,5 +6,5 @@
   "components/empty_state",
   icon: "kubernetes-filled",
   title: "Kubernetes is not available here",
-  description: "No location currently offers Kubernetes clusters."
+  description: kubernetes_offered? ? "No location has a system image for a Kubernetes version at the moment." : "No location currently offers Kubernetes clusters."
 ) %>

@@ -207,6 +207,27 @@ RSpec.describe LoadBalancerVmPort do
         expect(lb_vm_port.check_pulse(session:, previous_pulse: {reading: "down", reading_rpt: 4, reading_chg: Time.utc(2025, 1, 28, 12, 15, 10, 49434)})).to eq({reading: "down", reading_rpt: 5, reading_chg: Time.utc(2025, 1, 28, 12, 15, 10, 49434)})
       end
 
+      ["up", "down"].each do |reading|
+        it "rewrites the DNS records of a Kubernetes API server when a node goes #{reading}" do
+          lb = lb_vm_port.load_balancer
+          lb_vm_port.update(state: (reading == "up") ? "down" : "up")
+          previous_pulse = {reading:, reading_rpt: 10, reading_chg: Time.now - 60}
+          allow(lb_vm_port).to receive(:check_probe).with(session, :ipv4).and_return(reading)
+          Semaphore.where(strand_id: lb.id).destroy
+
+          lb_vm_port.check_pulse(session:, previous_pulse:)
+          expect(lb_vm_port.reload.state).to eq reading
+          expect(Semaphore.where(strand_id: lb.id).select_map(:name)).to eq ["update_load_balancer"]
+
+          Semaphore.where(strand_id: lb.id).destroy
+          lb_vm_port.update(state: (reading == "up") ? "down" : "up")
+          allow(Config).to receive(:kubernetes_service_project_id).and_return(prj.id)
+          Prog::Kubernetes::KubernetesClusterNexus.assemble(name: "kc", project_id: prj.id, location_id: Location::HETZNER_FSN1_ID).subject.update(api_server_lb_id: lb.id)
+          lb_vm_port.check_pulse(session:, previous_pulse:)
+          expect(Semaphore.where(strand_id: lb.id).select_order_map(:name)).to eq ["rewrite_dns_records", "update_load_balancer"]
+        end
+      end
+
       it "doesn't perform update if the state is down and the pulse is also down" do
         lb_vm_port.update(state: "down")
         expect(lb_vm_port).to receive(:check_probe).with(session, :ipv4).and_return("down")

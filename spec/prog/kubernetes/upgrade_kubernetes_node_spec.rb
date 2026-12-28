@@ -58,10 +58,13 @@ RSpec.describe Prog::Kubernetes::UpgradeKubernetesNode do
 
   describe "#start" do
     it "registers a deadline and provisions a replacement control plane node" do
+      node = KubernetesNode.create(vm_id: create_vm.id, kubernetes_cluster_id: kubernetes_cluster.id)
+      st.update(stack: [{"subject_id" => kubernetes_cluster.id, "old_node_id" => node.id}])
+
       expect { prog.start }.to hop("wait_new_node")
 
       expect(Time.new(prog.strand.stack.first["deadline_at"])).to be_within(60).of(Time.now + 30 * 60)
-      expect(st.children.map { [it.prog, it.stack.first] }).to eq [["Kubernetes::ProvisionKubernetesNode", {"subject_id" => kubernetes_cluster.id}]]
+      expect(st.children.map { [it.prog, it.stack.first] }).to eq [["Kubernetes::ProvisionKubernetesNode", {"subject_id" => kubernetes_cluster.id, "replaced_node_id" => node.id}]]
     end
 
     it "passes the nodepool on to the replacement worker node" do

@@ -39,6 +39,11 @@
           <p>
             Cluster is not ready for upgrade. Please wait for ongoing operations to complete.
           </p>
+        <% elsif @kc.next_version %>
+          <p>
+            Your cluster is on version <strong><%= @kc.version %></strong>. Version
+            <strong><%= @kc.next_version %></strong> is not available in this location at the moment.
+          </p>
         <% else %>
           <p>
             Your cluster is up to date on version <strong><%= @kc.version %></strong>.

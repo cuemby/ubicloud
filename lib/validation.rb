@@ -520,8 +520,11 @@ module Validation
     fail ValidationFailed.new({worker_node_count: "Kubernetes worker node count must be greater than 0."}) if count <= 0
   end
 
-  def self.validate_kubernetes_version(version)
-    fail ValidationFailed.new({version: "Kubernetes version \"#{version}\" is not supported. Available versions: #{Option.selectable_kubernetes_versions.join(", ")}"}) unless Option.selectable_kubernetes_versions.include?(version)
+  def self.validate_kubernetes_version(version, location_id = nil)
+    available = Option.selectable_kubernetes_versions(location_id)
+    return if available.include?(version)
+    fail ValidationFailed.new({version: "No Kubernetes version is available in this location at the moment, because it has no system image for one."}) if available.empty?
+    fail ValidationFailed.new({version: "Kubernetes version \"#{version}\" is not supported. Available versions: #{available.join(", ")}"})
   end
 
   def self.validate_kubernetes_location(location_id)

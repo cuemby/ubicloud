@@ -306,7 +306,7 @@ the services you run:
 | Managed PostgreSQL, 2 standbys (`sync`) | 3 servers, so **at least 3 hosts** (3 data centers if the location has more than one) | same |
 | DNS servers | A new server of a zone excludes the hosts of the zone's existing servers in the same location | `prog/dns_zone/setup_dns_server_vm.rb` |
 | VictoriaMetrics | Same, per resource | `prog/victoria_metrics/victoria_metrics_server_nexus.rb` |
-| Kubernetes control-plane nodes | Excluded by host | `prog/kubernetes/kubernetes_node_nexus.rb` |
+| Kubernetes control-plane nodes | Excluded by host, so at least 3 hosts for 3 nodes. In an upgrade, a new node can use the host of the node it replaces; see [Room for upgrades](locations.md#room-for-upgrades) | `prog/kubernetes/kubernetes_node_nexus.rb` |
 
 Managed PostgreSQL picks its rule from the `data_center` values of the
 hosts in the location:

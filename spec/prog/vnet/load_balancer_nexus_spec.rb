@@ -427,6 +427,45 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
       expect(dns_zone.reload.records.count).to eq(804) # 4 records to tombstone the previous ones and 4 records to add
     end
 
+    describe "with a lost VM" do
+      let(:vms) {
+        Array.new(2) { |i| add_lb_vm(stack: "ipv6", name: "vm#{i}", private_ipv4: "10.0.0.#{i + 1}/32", private_ipv6: "fd10:9b0b:6b4b:#{i + 1}::/64", public_ipv6: "2001:db8:#{i + 1}::/64") }
+      }
+
+      def public_addresses
+        DnsRecord.dataset.destroy
+        expect { nx.rewrite_dns_records }.to hop("wait")
+        dns_records_for(nx.load_balancer.hostname).map(&:data).uniq.sort
+      end
+
+      def set_state(vm, state)
+        nx.load_balancer.vm_ports_by_vm(vm).update(state:)
+        nx.load_balancer.reload
+      end
+
+      def use_for_kubernetes_api
+        allow(Config).to receive(:kubernetes_service_project_id).and_return(ps.project_id)
+        Prog::Kubernetes::KubernetesClusterNexus.assemble(name: "kc", project_id: ps.project_id, location_id: Location::HETZNER_FSN1_ID).subject.update(api_server_lb_id: st.id)
+      end
+
+      it "leaves it out of the name of a Kubernetes API server, but never all VMs" do
+        use_for_kubernetes_api
+        vms.each { set_state(it, "up") }
+        expect(public_addresses).to eq ["2001:db8:1::2", "2001:db8:2::2"]
+
+        set_state(vms[0], "down")
+        expect(public_addresses).to eq ["2001:db8:2::2"]
+
+        set_state(vms[1], "down")
+        expect(public_addresses).to eq ["2001:db8:1::2", "2001:db8:2::2"]
+      end
+
+      it "keeps it in the name of other load balancers" do
+        set_state(vms[0], "up")
+        expect(public_addresses).to eq ["2001:db8:1::2", "2001:db8:2::2"]
+      end
+    end
+
     it "writes public records to the custom zone and does not write private records when a custom hostname is used" do
       dns_zone
       custom_zone = DnsZone.create(project_id: ps.project_id, name: "k8s.ubicloud.com")

@@ -63,6 +63,17 @@ class KubernetesCluster < Sequel::Model
     "creating"
   end
 
+  # New VMs can wait shortly because hosts are busy, which is not worth a message.
+  CAPACITY_MESSAGE_DELAY = 60
+
+  # Whether there was no room on the hosts for a node when it was last tried.
+  def waiting_for_capacity?
+    waiting_vms = Vm
+      .where(id: KubernetesNode.where(kubernetes_cluster_id: id).select(:vm_id), vm_host_id: nil)
+      .where { created_at < Time.now - CAPACITY_MESSAGE_DELAY }
+    !Semaphore.where(strand_id: waiting_vms.select(:id), name: "waiting_for_capacity").empty?
+  end
+
   def display_location
     location.display_name
   end
@@ -80,7 +91,17 @@ class KubernetesCluster < Sequel::Model
   end
 
   def sshable
-    functional_nodes.first.sshable
+    management_node.sshable
+  end
+
+  # The control plane node that operations on the cluster go through. Prefer one
+  # that is up, so that the cluster can be managed after the loss of the first.
+  def management_node
+    nodes = functional_nodes
+    return nodes.first unless nodes.size > 1
+
+    up_vm_ids = api_server_lb.up_vm_ids
+    nodes.find { up_vm_ids.include?(it.vm_id) } || nodes.first
   end
 
   def services_load_balancer_name
@@ -104,7 +125,7 @@ class KubernetesCluster < Sequel::Model
   end
 
   def generate_kubeconfig(swallow_connection_exception: false)
-    self.class.kubeconfig(cp_vms.first)
+    self.class.kubeconfig(management_node.vm)
   rescue *Sshable::SSH_CONNECTION_ERRORS
     raise unless swallow_connection_exception
   end
@@ -159,6 +180,11 @@ class KubernetesCluster < Sequel::Model
   end
 
   def available_upgrade_version
+    Option.kubernetes_versions_with_image([next_version].compact, location_id).first
+  end
+
+  # The version to upgrade to, even if the location has no node image for it yet.
+  def next_version
     Option.kubernetes_upgrade_candidate(version)
   end
 
