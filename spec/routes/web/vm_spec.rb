@@ -143,10 +143,6 @@ RSpec.describe Clover, "vm" do
           ip: "1.2.3.4",
           address_id: address.id,
         )
-        spdk_installation = SpdkInstallation.create(
-          version: "1",
-          allocation_weight: 1,
-        ) { |obj| obj.id = SpdkInstallation.generate_uuid }
         storage_device = StorageDevice.create(
           name: "t",
           total_storage_gib: 147,
@@ -156,7 +152,6 @@ RSpec.describe Clover, "vm" do
           boot: true,
           size_gib: 123,
           disk_index: 1,
-          spdk_installation_id: spdk_installation.id,
           storage_device_id: storage_device.id,
         )
         vm.vm_storage_volumes_dataset.destroy
@@ -170,11 +165,11 @@ RSpec.describe Clover, "vm" do
 
         click_link vm.name
         expect(page).to have_content "123 GB"
-        expect(page.body).to include "auto-refresh hidden"
+        expect(page).to have_css(".auto-refresh", visible: :all)
 
         vm.this.update(display_state: "running")
         page.refresh
-        expect(page.body).not_to include "auto-refresh hidden"
+        expect(page).to have_no_css(".auto-refresh", visible: :all)
 
         AccessControlEntry.dataset.destroy
         AccessControlEntry.create(project_id: project.id, subject_id: user.id, action_id: ActionType::NAME_MAP["Vm:view"])
@@ -654,10 +649,11 @@ RSpec.describe Clover, "vm" do
         visit "#{project.path}/vm/create?show_gpu=true"
 
         expect(page.title).to eq("Ubicloud - Create GPU Virtual Machine")
-        expect(page).to have_content "96 vCPUs / 864 GB RAM"
-        expect(page).to have_content "4 × 1600GB"
-        expect(page).to have_content "4 × 3200GB"
-        expect(page.find("input[name=size][value=b300-4]").find(:xpath, "..")[:class].split).to include("form_gpu_4:3182")
+        # Options are hidden until a GPU is selected
+        expect(page).to have_text :all, "112 vCPUs / 992 GB RAM"
+        expect(page).to have_text :all, "4 × 1600GB"
+        expect(page).to have_text :all, "4 × 3200GB"
+        expect(page.find("input[name=size][value=b300-4]", visible: :all).find(:xpath, "..", visible: :all)[:class].split).to include("form_gpu_4:3182")
         expect(page.all("input[name=size][value=standard-2]", visible: :all).flat_map { it.find(:xpath, "..")[:class].split }).not_to include(start_with("form_gpu_"))
       end
 
@@ -688,7 +684,8 @@ RSpec.describe Clover, "vm" do
         expect(size_classes["standard-120"]).not_to be_empty
         expect(size_classes["standard-120"]).to all(include("form_location_#{dedicated.ubid}"))
         expect(size_classes["standard-60"]).to include(include("form_location_#{Location[Location::HETZNER_FSN1_ID].ubid}"))
-        expect(page).to have_content "120 vCPUs / 480 GB RAM"
+        # Options of other locations are hidden
+        expect(page).to have_text :all, "120 vCPUs / 480 GB RAM"
       end
 
       it "cannot create a virtual machine with gpu if feature switch is disabled" do
@@ -1135,7 +1132,7 @@ RSpec.describe Clover, "vm" do
         end
         expect(page).to have_flash_notice("Virtual machine scheduled for deletion.")
 
-        expect(SemSnap.new(vm.id).set?("destroy")).to be true
+        expect(vm.destroy_set?(cached: false)).to be true
       end
 
       it "can not delete virtual machine when does not have permissions" do
@@ -1156,7 +1153,7 @@ RSpec.describe Clover, "vm" do
         within("#vm-delete-#{vm.ubid}") { click_button "Delete" }
 
         expect(page).to have_flash_error("Cannot delete VM while it is being captured as a machine image version")
-        expect(SemSnap.new(vm.id).set?("destroy")).to be false
+        expect(vm.destroy_set?(cached: false)).to be false
       end
     end
 

@@ -84,6 +84,8 @@ RSpec.describe Prog::Hetzner::InstallOs do
   describe "#wait_install" do
     it "naps if installimage is still running" do
       expect(session).to receive(:_exec!).with("cat /root/ubicloud-install.exit 2> /dev/null || true").and_return(ssh_result("\n"))
+      expect(session).to receive(:_exec!).with("tail -n 5 /root/ubicloud-install.log 2> /dev/null || true").and_return(ssh_result("Installing bootloader\n"))
+      expect(Clog).to receive(:emit).with("installimage in progress", {install_os_progress: {ubid: vm_host.ubid, log: "Installing bootloader\n"}}).and_call_original
       expect { prog.wait_install }.to nap(30)
     end
 
@@ -94,9 +96,11 @@ RSpec.describe Prog::Hetzner::InstallOs do
     end
 
     it "reboots and hops to wait_reboot if installimage succeeded" do
+      vm_host.sshable.update(host_keys: ["ssh-ed25519 AAAA"])
       expect(session).to receive(:_exec!).with("cat /root/ubicloud-install.exit 2> /dev/null || true").and_return(ssh_result("0\n"))
       expect(session).to receive(:_exec!).with("reboot").and_return(ssh_result(""))
       expect { prog.wait_install }.to hop("wait_reboot")
+      expect(vm_host.sshable.reload.host_keys).to be_nil
     end
   end
 

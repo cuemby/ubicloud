@@ -11,6 +11,8 @@ class GithubInstallation < Sequel::Model
   many_to_many :private_subnets, join_table: :github_installation_private_subnet, remover: nil, clearer: nil,
     adder: proc { |private_subnet| DB[:github_installation_private_subnet].insert(github_installation_id: id, private_subnet_id: private_subnet.id, location_id: private_subnet.location_id) }
   one_to_many :active_workflow_runs, key: :installation_id, class: :GithubActiveWorkflowRun, read_only: true
+  one_to_many :completed_workflow_runs, key: :installation_id, class: :GithubCompletedWorkflowRun, read_only: true
+  one_to_many :completed_workflow_jobs, key: :installation_id, class: :GithubCompletedWorkflowJob, read_only: true
 
   plugin :association_dependencies, custom_labels: :destroy
 
@@ -25,6 +27,14 @@ class GithubInstallation < Sequel::Model
 
   def total_active_runner_vcpus
     runners_dataset.total_active_runner_vcpus
+  end
+
+  def total_runner_amount(begin_time, end_time)
+    BillingRecord
+      .where(project_id:)
+      .where(Sequel.|({resource_id: id}, {resource_id: repositories_dataset.select(:id)}))
+      .total_amount_by_rate(billing_rate_id: Github::MINUTE_BILLING_RATE_IDS, begin_time:, end_time:)
+      .sum { |billing_rate_id, total_amount| total_amount * BillingRate.from_id(billing_rate_id)["unit_price"] }
   end
 
   def free_runner_upgrade?(at = Time.now)

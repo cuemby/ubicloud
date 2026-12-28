@@ -9,7 +9,7 @@ class Prog::Vm::Nexus < Prog::Base
     unix_user: "ubi", location_id: Location::HETZNER_FSN1_ID, boot_image: Config.default_boot_image_name,
     private_subnet_id: nil, nic_id: nil, storage_volumes: nil, boot_disk_index: 0,
     enable_ip4: false, pool_id: nil, arch: "x64", swap_size_bytes: nil,
-    distinct_storage_devices: false, force_host_id: nil, exclude_host_ids: [], gpu_count: 0, gpu_device: nil,
+    distinct_storage_devices: false, force_host_id: nil, keep_ip4: false, exclude_host_ids: [], gpu_count: 0, gpu_device: nil,
     hugepages: true, hypervisor: nil, ch_version: nil, firmware_version: nil, new_private_subnet_name: nil,
     exclude_availability_zones: [], availability_zone: nil, availability_zone_required: false, alternative_families: [], nested_virtualization: false,
     allow_private_subnet_in_other_project: false, init_script: nil, exclude_data_centers: [],
@@ -196,6 +196,7 @@ class Prog::Vm::Nexus < Prog::Base
           "swap_size_bytes" => swap_size_bytes,
           "distinct_storage_devices" => distinct_storage_devices,
           "force_host_id" => force_host_id,
+          "keep_ip4" => keep_ip4,
           "exclude_host_ids" => exclude_host_ids,
           "exclude_data_centers" => exclude_data_centers,
           "gpu_count" => gpu_count,
@@ -205,7 +206,7 @@ class Prog::Vm::Nexus < Prog::Base
           "ch_version" => ch_version,
           "firmware_version" => firmware_version,
           "runner_metrics" => runner_metrics,
-          "vnuma" => project.get_ff_vnuma || false,
+          "vnuma" => location.dedicated && !vm_size.gpu_count.nil?,
           "alternative_families" => alternative_families,
           "nested_virtualization" => nested_virtualization,
           "private_subnet_id" => subnet.id,
@@ -231,7 +232,6 @@ class Prog::Vm::Nexus < Prog::Base
       vm_id: vm.id,
       size_gib: volume[:size_gib],
       boot: volume[:boot],
-      use_bdev_ubi: false,
       disk_index:,
     )
   end

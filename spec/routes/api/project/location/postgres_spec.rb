@@ -165,6 +165,22 @@ RSpec.describe Clover, "postgres" do
         expect(response_body["pg_config"]).to eq({"wal_level" => "logical"})
       end
 
+      it "in an AWS location only if it is visible" do
+        location = Location[name: "us-east-1", project_id: nil]
+        expect(location.visible).to be(false)
+        LocationAz.create(location_id: location.id, az: "a", zone_id: "use1-az6")
+        params = {size: "m8gd.large", storage_size: 118}.to_json
+
+        post "/project/#{project.ubid}/location/us-east-1/postgres/test-postgres-aws", params
+        expect(last_response).to have_api_error(400, "Validation failed for following fields: location")
+
+        Location.set_public_visibility(["us-east-1"], visible: true)
+        post "/project/#{project.ubid}/location/us-east-1/postgres/test-postgres-aws", params
+        expect(last_response.status).to eq(200)
+        expect(JSON.parse(last_response.body)["location"]).to eq("us-east-1")
+        expect(PostgresResource.first(name: "test-postgres-aws").location_id).to eq(location.id)
+      end
+
       it "ignores submitted flavor" do
         post "/project/#{project.ubid}/location/eu-central-h1/postgres/test-postgres-config", {
           size: "standard-2",
@@ -1550,21 +1566,21 @@ RSpec.describe Clover, "postgres" do
         delete "/project/#{project.ubid}/location/#{pg.display_location}/postgres/#{pg.name}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(pg.id).set?("destroy")).to be true
+        expect(pg.destroy_set?(cached: false)).to be true
       end
 
       it "success ubid" do
         delete "/project/#{project.ubid}/location/#{pg.display_location}/postgres/#{pg.ubid}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(pg.id).set?("destroy")).to be true
+        expect(pg.destroy_set?(cached: false)).to be true
       end
 
       it "not exist" do
         delete "/project/#{project.ubid}/location/#{pg.display_location}/postgres/foo-name"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(pg.id).set?("destroy")).to be false
+        expect(pg.destroy_set?(cached: false)).to be false
       end
 
       it "firewall-rule" do

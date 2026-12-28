@@ -178,21 +178,21 @@ RSpec.describe Clover, "private_subnet" do
         delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/#{ps.name}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(ps.id).set?("destroy")).to be true
+        expect(ps.destroy_set?(cached: false)).to be true
       end
 
       it "success id" do
         delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/#{ps.ubid}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(ps.id).set?("destroy")).to be true
+        expect(ps.destroy_set?(cached: false)).to be true
       end
 
       it "not exist ubid" do
         delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/foo-name"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(ps.id).set?("destroy")).to be false
+        expect(ps.destroy_set?(cached: false)).to be false
       end
 
       it "dependent vm failure" do
@@ -210,7 +210,17 @@ RSpec.describe Clover, "private_subnet" do
         delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/#{ps.name}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(ps.id).set?("destroy")).to be true
+        expect(ps.destroy_set?(cached: false)).to be true
+      end
+
+      it "if all dependent vms have destroying semaphore the subnet can be deleted" do
+        st = Prog::Vm::Nexus.assemble("dummy-public key", project.id, private_subnet_id: ps.id, name: "dummy-vm")
+        st.subject.incr_destroying
+
+        delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/#{ps.name}"
+
+        expect(last_response.status).to eq(204)
+        expect(ps.destroy_set?(cached: false)).to be true
       end
 
       it "if all dependent vms are being deleted the subnet can be deleted" do
@@ -220,7 +230,7 @@ RSpec.describe Clover, "private_subnet" do
         delete "/project/#{project.ubid}/location/#{ps.display_location}/private-subnet/#{ps.name}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(ps.id).set?("destroy")).to be true
+        expect(ps.destroy_set?(cached: false)).to be true
       end
 
       it "not authorized" do

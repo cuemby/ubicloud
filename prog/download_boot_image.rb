@@ -198,12 +198,12 @@ class Prog::DownloadBootImage < Prog::Base
     },
     "postgres-ubuntu-2204" => {
       "x64" => {
-        "20261119.1.2" => "100b6d80b476bdc65ec6f5c083ef8b0638279a4153a267302dc1c7870054d3e9",
+        "20261221.1.0" => "2c751278019c7b996a65c5d114abeadb92246317abf2657c7b3de08131e1f56e",
       },
     },
     "postgres-ubuntu-2604" => {
       "x64" => {
-        "20261119.1.2" => "0e69b6ea217bfee82de89e98abc3e01b20c5f2de1b20e078457e7027d4f8297e",
+        "20261221.1.0" => "f047e3a7e7faf79eabfaf450e177689ce1d5b76a10a9fd7a9a0f875b8c357ae9",
       },
     },
     "ai-ubuntu-2404-nvidia" => {
@@ -327,6 +327,7 @@ class Prog::DownloadBootImage < Prog::Base
         "20261009.1.0" => "22778c6f8d28d7ff962af60feb892a75af2ab16365b557266a902bd803ad47e0",
         "20261202.1-nvidia-620.70.06" => "0a1fe2dec07e2b9e361508261a7c21a123f54103f65a1edb68375680e697cd6a",
         "20261207.1-nvidia-620.70.06" => "339708b719c8b58c071ce4c6e269eea472bbd2181efb56dc405ed15cb1976f6b",
+        "20261216.1-nvidia-620.70.06" => "9ba0155b97a5d73d2aa4831f97e1f28e2fc3c83ddd92a675411f997fb0a4a8a7",
       },
     },
   }.then { BootImageFile.merge(it, Config.boot_images_file) }.each_value do |archs|

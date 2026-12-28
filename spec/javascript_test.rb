@@ -394,28 +394,30 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
       allow(Config).to receive(:github_app_name).and_return("runner-app")
     end
 
-    it "expands and collapses cache entries for each repository" do
+    it "selects a repository on the caches page, and confirms deleting all of its cache entries" do
       repo1 = GithubRepository.create(name: "test-org/repo1", installation_id: installation.id)
       repo2 = GithubRepository.create(name: "test-org/repo2", installation_id: installation.id)
       entry1 = GithubCacheEntry.create(key: "key-1", version: "v1", scope: "main", repository_id: repo1.id, created_by: repo1.id, committed_at: Time.now, size: 1024)
       entry2 = GithubCacheEntry.create(key: "key-2", version: "v1", scope: "main", repository_id: repo2.id, created_by: repo2.id, committed_at: Time.now, size: 1024)
-      visit "#{project.path}/github/#{installation.ubid}/cache"
+      cache_path = "#{project.path}/github/#{installation.ubid}/cache"
+      visit cache_path
 
+      expect(page).to have_content("test-org/repo1")
+      expect(page).to have_content("test-org/repo2")
       expect(page).to have_no_content("key-1")
-      expect(page).to have_no_content("key-2")
 
-      find("tr.cache-group-row[data-repository=#{repo1.ubid}] th", match: :first).click
-      expect(page).to have_css("tr.cache-group-row.active[data-repository=#{repo1.ubid}]")
+      click_button "All repositories"
+      within("#repository-picker") { click_link "test-org/repo1" }
+      expect(page).to have_current_path("#{cache_path}?repository=#{repo1.ubid}")
       expect(page).to have_content("key-1")
       expect(page).to have_no_content("key-2")
 
-      find("tr.cache-group-row[data-repository=#{repo2.ubid}] th", match: :first).click
-      expect(page).to have_content("key-2")
-
-      find("tr.cache-group-row[data-repository=#{repo1.ubid}] th", match: :first).click
-      expect(page).to have_no_css("tr.cache-group-row.active[data-repository=#{repo1.ubid}]")
-      expect(page).to have_no_content("key-1")
-      expect(page).to have_content("key-2")
+      expect(page).to have_no_button("Delete Selected Cache Entries")
+      find("#entry-#{entry1.ubid}").click
+      expect(page).to have_button("Delete Selected Cache Entries")
+      expect(page).to have_no_button("delete-all-#{repo1.ubid}")
+      find("#entry-#{entry1.ubid}").click
+      expect(page).to have_no_button("Delete Selected Cache Entries")
 
       # Deleting all entries for a repository uses a custom confirmation message
       accept_alert("Could not confirm resource name") do
@@ -427,6 +429,7 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
 
       accept_prompt(with: "delete all") { click_button "delete-all-#{repo1.ubid}" }
       expect_flash_notice("Scheduled deletion of existing cache entries")
+      expect(page).to have_current_path("#{cache_path}?repository=#{repo1.ubid}")
       expect(Strand.where(prog: "Github::DeleteCacheEntries").count).to eq 1
       expect(entry1).to exist
       expect(entry2).to exist
@@ -439,15 +442,15 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
       expect(page).to have_no_link("other-org")
       click_button "test-org"
       click_link "other-org"
-      expect(page).to have_current_path("#{project.path}/github/#{other.ubid}/runner")
+      expect(page).to have_current_path("#{project.path}/github/#{other.ubid}/setting")
 
       visit "#{project.path}/github/#{installation.ubid}/setting"
       expect(installation.reload.cache_enabled).to be true
-      expect(page).to have_css("#cache_enabled_toggle .active")
+      expect(page).to have_css("#cache_enabled_toggle [aria-checked=true]")
       within("#cache_enabled_toggle") { click_button }
       expect_flash_notice("Ubicloud transparent cache disabled")
       expect(installation.reload.cache_enabled).to be false
-      expect(page).to have_no_css("#cache_enabled_toggle .active")
+      expect(page).to have_no_css("#cache_enabled_toggle [aria-checked=true]")
       expect(page).to have_css("#cache_enabled_toggle button")
     end
 
@@ -492,22 +495,26 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
         expect(chart_window).to eq [completed_at.to_i - 300, completed_at.to_i]
       end
 
-      it "never ends a runner's charts before its job started, when the browser's clock is behind" do
+      def visit_active_job_charts(job_started_at)
+        repository = GithubRepository.create(name: "test-org/repo", installation_id: installation.id)
+        create_date = Time.now.utc.to_date
+        GithubActiveWorkflowRun.create(installation_id: installation.id, repository_id: repository.id, repository_name: repository.name, create_date:, run_id: 1005, run_attempt: 1, event: "push", status: "in_progress", run_started_at: job_started_at, display_title: "Build", actor_login: "octocat", cache_scope: "main")
+        vm = create_vm(project_id: project.id)
+        runner = GithubRunner.create(installation_id: installation.id, repository_id: repository.id, repository_name: repository.name, vm_id: vm.id, location_id: vm.location_id, label: "ubicloud", run_id: 1005, run_attempt: 1, job_id: 20, job_name: "build", status: "in_progress", job_started_at:)
+        visit "#{project.path}/github/#{installation.ubid}/repository/#{repository.ubid}/run/#{create_date}/1005/1/20/charts"
+        runner
+      end
+
+      it "never ends an active job's charts before the job started, when the browser's clock is behind" do
         # A start in the future stands in for a browser clock that is behind.
         job_started_at = Time.at(Time.now.to_i + 600)
-        vm = create_vm(project_id: project.id)
-        runner = GithubRunner.create(installation_id: installation.id, vm_id: vm.id, location_id: vm.location_id, repository_name: "test-org/repo", label: "ubicloud", job_started_at:)
-
-        visit "#{project.path}/github/#{installation.ubid}/runner/#{runner.ubid}"
+        visit_active_job_charts(job_started_at)
         expect(chart_window).to eq [job_started_at.to_i, job_started_at.to_i]
       end
 
-      it "bounds a runner's charts to the time since its job started" do
+      it "bounds an active job's charts to the time since the job started" do
         job_started_at = Time.at(Time.now.to_i - 600)
-        vm = create_vm(project_id: project.id)
-        runner = GithubRunner.create(installation_id: installation.id, vm_id: vm.id, location_id: vm.location_id, repository_name: "test-org/repo", label: "ubicloud", job_started_at:)
-
-        visit "#{project.path}/github/#{installation.ubid}/runner/#{runner.ubid}"
+        visit_active_job_charts(job_started_at)
         expect(page).to have_select("time-range", options: ["Since the job started", "Last 5 minutes"], selected: "Since the job started")
         start_ts, end_ts = chart_window
         expect(start_ts).to eq job_started_at.to_i
@@ -518,10 +525,8 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
         expect(end_ts - start_ts).to eq 300
       end
 
-      it "shows that loading failed once the runner is gone" do
-        vm = create_vm(project_id: project.id)
-        runner = GithubRunner.create(installation_id: installation.id, vm_id: vm.id, location_id: vm.location_id, repository_name: "test-org/repo", label: "ubicloud", job_started_at: Time.now - 600)
-        visit "#{project.path}/github/#{installation.ubid}/runner/#{runner.ubid}"
+      it "shows that loading failed once the runner of an active job is gone" do
+        runner = visit_active_job_charts(Time.now - 600)
         chart_window
 
         runner.destroy
@@ -534,14 +539,6 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
           message = page.evaluate_script("(echarts.getInstanceByDom(document.getElementById('cpu_usage-chart')).getOption().graphic || [])[0]?.elements[0]?.style.text")
         end
         expect(message).to eq "Failed to load data. Please refresh the charts to try again."
-      end
-
-      it "waits for charts on the page of a runner without a VM" do
-        runner = GithubRunner.create(installation_id: installation.id, repository_name: "test-org/repo", label: "ubicloud")
-
-        visit "#{project.path}/github/#{installation.ubid}/runner/#{runner.ubid}"
-        expect(page).to have_content "Metrics will be available once the runner is running."
-        expect(page.evaluate_script("updateMetricsCharts() === undefined")).to be true
       end
     end
   end
@@ -1116,7 +1113,7 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
       expect(box.call("psql-6432-private")).to have_text("psql 'postgresql://postgres:#{password}@private.#{host}:6432/postgres")
 
       # Hiding the content
-      box.call("psql-6432-private").find(".revealed-content .revealable-button").click
+      box.call("psql-6432-private").find(".revealable-button").click
       expect(box.call("psql-6432-private")).to have_text("●●●●●●")
       expect(page).to have_no_content(password)
 
@@ -1261,7 +1258,7 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
         expect(page).to have_field("url-display", with: "otlp.intake.datadoghq.eu")
         within("#log-destination-otlp-auth") do
           expect(page).to have_css(".config-group", count: 1)
-          find_field("header_keys[]", with: "DD-API-KEY").ancestor(".config-entry").find_field("header_values[]").fill_in(with: "secret-key")
+          find_field("header_keys[]", with: "DD-API-KEY").ancestor(".config-row").find_field("header_values[]").fill_in(with: "secret-key")
           within(".new-config") do
             fill_in placeholder: "New Key", with: "X-Extra"
             fill_in placeholder: "New Value", with: "extra"

@@ -5,7 +5,7 @@ require_relative "spec_helper"
 RSpec.describe Clover do
   it "handles CSRF token errors" do
     visit "/login"
-    find(".rodauth input[name=_csrf]", visible: :all).set("")
+    find("#login-form input[name=_csrf]", visible: :all).set("")
     click_button "Sign in"
 
     expect(page.status_code).to eq(400)
@@ -64,6 +64,26 @@ RSpec.describe Clover do
       expect { visit "/test-no-authorization-needed/runtime-error" }.to raise_error(RuntimeError, "foo")
     ensure
       ENV.delete("SHOW_ERRORS") unless show_errors
+    end
+
+    describe "check_object_exists" do
+      before do
+        create_account
+        login
+      end
+
+      it "returns the result of the block if the object exists" do
+        visit "/test-check-object-exists"
+        expect(page.status_code).to eq(200)
+        expect(page.body).to eq "destroyed"
+        expect(Project.where(name: "t").count).to eq 0
+      end
+
+      it "treats the object as not found if it was concurrently deleted" do
+        visit "/test-check-object-exists?concurrently_deleted=1"
+        expect(page.status_code).to eq(404)
+        expect(Project.where(name: "t").count).to eq 0
+      end
     end
 
     it "raises error for non-GET request without audit logging" do

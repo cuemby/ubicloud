@@ -12,7 +12,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
 
   subject_is :vm
   frame_reader :distinct_storage_devices, :exclude_host_ids, :exclude_data_centers, :gpu_count, :gpu_device,
-    :force_host_id, :storage_volumes, :ch_version, :vnuma
+    :force_host_id, :keep_ip4, :storage_volumes, :ch_version, :vnuma
   frame_accessor :reason_determined
 
   def vm_name
@@ -120,6 +120,7 @@ class Prog::Vm::Metal::Nexus < Prog::Base
         os_filter:,
         family_filter:,
         vnuma: vnuma || false,
+        keep_ip4: keep_ip4 || false,
       )
     rescue Scheduling::Allocator::HostsBusy
       Clog.emit("Hosts busy", {hosts_busy: {location: Location[vm.location_id].name, arch: vm.arch, family: vm.family}})
@@ -323,9 +324,9 @@ class Prog::Vm::Metal::Nexus < Prog::Base
       hop_wait_storage_catchup
     end
 
-    when_update_spdk_dependency_set? do
-      register_deadline("wait", 5 * 60, message: "update spdk dependency")
-      hop_update_spdk_dependency
+    when_reinstall_systemd_units_set? do
+      register_deadline("wait", 5 * 60, message: "reinstall systemd units")
+      hop_reinstall_systemd_units
     end
 
     when_restart_set? do
@@ -379,8 +380,8 @@ class Prog::Vm::Metal::Nexus < Prog::Base
     hop_push :wait, vm.update_firewall_rules_prog, label: :update_firewall_rules
   end
 
-  label def update_spdk_dependency
-    decr_update_spdk_dependency
+  label def reinstall_systemd_units
+    decr_reinstall_systemd_units
     write_params_json
     host.sshable.cmd("sudo host/bin/setup-vm reinstall-systemd-units :vm_name", vm_name:)
     hop_wait

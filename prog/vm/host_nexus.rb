@@ -2,8 +2,8 @@
 
 class Prog::Vm::HostNexus < Prog::Base
   subject_is :sshable, :vm_host
-  frame_reader :vhost_block_backend_version, :default_boot_images, :install_os, :custom_kernel_version, :enable_shared_ipv4
-  frame_accessor :accepting_before_patch, :hardware_reset_after_reboot
+  frame_reader :custom_kernel_version, :install_os, :enable_shared_ipv4
+  frame_accessor :accepting_before_patch, :hardware_reset_after_reboot, :vhost_block_backend_version, :default_boot_images
 
   # Kernels from https://github.com/ubicloud/ubuntu-kernel-build, with the
   # SHA-256 digest of the tarball in the R2 images bucket.
@@ -11,7 +11,7 @@ class Prog::Vm::HostNexus < Prog::Base
     ["ubuntu-24.04", "x64", "6.8.0-151.151+ubi1"] => "829c338f147934268716946a81e256d2910aff6e017f589c063fed54170ce534",
   }.freeze
 
-  def self.assemble(sshable_hostname, location_id: Location::HETZNER_FSN1_ID, family: "standard", net6: nil, ndp_needed: false, ipv6_disabled: false, provider_name: nil, server_identifier: nil, vhost_block_backend_version: Config.vhost_block_backend_version, default_boot_images: [], install_os: false, id: VmHost.generate_uuid, set_server_name: true, ipv4_subnets: [], custom_kernel_version: nil, shared_ipv4_enabled: false)
+  def self.assemble(sshable_hostname, location_id: Location::HETZNER_FSN1_ID, family: "standard", net6: nil, ndp_needed: false, ipv6_disabled: false, provider_name: nil, server_identifier: nil, vhost_block_backend_version: Config.vhost_block_backend_version, default_boot_images: [], install_os: false, id: VmHost.generate_uuid, set_server_name: true, ipv4_subnets: [].freeze, custom_kernel_version: nil, shared_ipv4_enabled: false)
     DB.transaction do
       unless Location[location_id]
         raise "No existing Location"
@@ -121,6 +121,7 @@ class Prog::Vm::HostNexus < Prog::Base
     bud Prog::SetupNdpProxy if vm_host.ndp_needed
     bud Prog::SetupNodeExporter
     bud Prog::SetupCsumGuard, {"enable" => true}
+    bud Prog::SetupKtlsGuard, {"enable" => true}
     hop_wait_prep
   end
 
@@ -232,7 +233,6 @@ class Prog::Vm::HostNexus < Prog::Base
 
     vm_host.update(last_boot_id: new_boot_id)
     delete_from_stack("hardware_reset_after_reboot")
-    hop_verify_spdk unless vm_host.spdk_installations_dataset.empty?
     hop_verify_hugepages
   end
 
@@ -267,13 +267,34 @@ class Prog::Vm::HostNexus < Prog::Base
     hop_reboot
   end
 
-  label def verify_spdk
-    vm_host.spdk_installations.each { |installation|
-      version = installation.version
-      sshable.cmd("sudo host/bin/setup-spdk verify :version", version:)
-    }
+  label def prep_reinstall_os
+    register_deadline("create_addresses", 10 * 60, message: "start reinstalling the operating system")
+    vm_host.lock!
+    unless vm_host.vms_dataset.empty? && vm_host.slices_dataset.empty?
+      vm_host.update(allocation_state: "draining")
+      nap 30
+    end
 
-    hop_verify_hugepages
+    boot_images = vm_host.boot_images_dataset.distinct.select_order_map(:name).select { Prog::DownloadBootImage::BOOT_IMAGE_SHA256.dig(it, vm_host.arch) }
+    vm_host.vhost_block_backends_dataset.destroy
+    vm_host.boot_images_dataset.destroy
+    vm_host.storage_devices_dataset.destroy
+    vm_host.cpus_dataset.delete(force: true)
+    vm_host.update(allocation_state: "unprepared", packet_loss_probe_peer_ids: nil)
+    self.default_boot_images = boot_images
+    self.vhost_block_backend_version = Config.vhost_block_backend_version
+    hop_reinstall_os
+  end
+
+  label def reinstall_os
+    root_key = Net::SSH::KeyFactory.load_data_private_key(Config.hetzner_ssh_private_key, Config.hetzner_ssh_private_key_passphrase, false)
+    vm_host.provider.api.enable_rescue(hetzner_ssh_public_key: "#{root_key.ssh_type} #{[root_key.to_blob].pack("m0")}")
+    hop_reset_for_reinstall
+  end
+
+  label def reset_for_reinstall
+    vm_host.hardware_reset
+    hop_start
   end
 
   label def verify_hugepages
@@ -293,8 +314,7 @@ class Prog::Vm::HostNexus < Prog::Base
     total_hugepages = Integer(total_hugepages_match.captures.first)
     free_hugepages = Integer(free_hugepages_match.captures.first)
 
-    spdk_hugepages = vm_host.spdk_installations.sum(&:hugepages)
-    fail "Used hugepages exceed SPDK hugepages" unless total_hugepages - free_hugepages <= spdk_hugepages
+    fail "Hugepages are already in use" unless total_hugepages == free_hugepages
 
     vm_host.lock! # serialize the recompute against concurrent destroys decrementing used_hugepages_1g
 
@@ -303,11 +323,11 @@ class Prog::Vm::HostNexus < Prog::Base
     else
       vm_host.active_vms_dataset.sum(:memory_gib) || 0
     end
-    fail "Not enough hugepages for VMs" unless total_hugepages - spdk_hugepages >= total_vm_mem_gib
+    fail "Not enough hugepages for VMs" unless total_hugepages >= total_vm_mem_gib
 
     vm_host.update(
       total_hugepages_1g: total_hugepages,
-      used_hugepages_1g: spdk_hugepages + total_vm_mem_gib,
+      used_hugepages_1g: total_vm_mem_gib,
     )
 
     hop_start_slices
@@ -338,9 +358,9 @@ class Prog::Vm::HostNexus < Prog::Base
     if vm_host.allocation_state == "unprepared"
       vm_host.update(allocation_state: "accepting")
       incr_enable_packet_loss_probe
-      delete_from_stack("install_os", "default_boot_images", "vhost_block_backend_version")
     end
 
+    delete_from_stack("install_os", "default_boot_images", "vhost_block_backend_version")
     hop_configure_metrics
   end
 
@@ -462,6 +482,18 @@ TIMER
     # guard.
     when_disable_csum_guard_set? do
       hop_disable_csum_guard
+    end
+
+    when_enable_ktls_guard_set? do
+      decr_enable_ktls_guard
+      push Prog::SetupKtlsGuard, {"enable" => true}
+    end
+
+    # Checked after enable, so a host with both set ends up without the
+    # guard.
+    when_disable_ktls_guard_set? do
+      decr_disable_ktls_guard
+      push Prog::SetupKtlsGuard, {"enable" => false}
     end
 
     when_enable_veth_gro_set? do
@@ -630,6 +662,13 @@ TIMER
   end
 
   def hardware_reset_and_reboot_checks
+    when_reinstall_os_set? do
+      fail "BUG: reinstall_os is set but install_os is not" unless install_os
+      decr_reinstall_os
+      delete_from_stack("deadline_notified")
+      hop_prep_reinstall_os
+    end
+
     when_graceful_reboot_set? do
       hop_prep_graceful_reboot
     end

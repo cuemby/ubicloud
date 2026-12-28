@@ -20,8 +20,7 @@ RSpec.describe VmHost do
     vm_host.provider.api
   }
 
-  it "does not expose adders for storage backend associations" do
-    expect(vm_host).not_to respond_to(:add_spdk_installation)
+  it "does not expose an adder for vhost block backends" do
     expect(vm_host).not_to respond_to(:add_vhost_block_backend)
   end
 
@@ -664,6 +663,12 @@ RSpec.describe VmHost do
       expect(vm_host.check_pulse(session:, previous_pulse: pulse)[:reading]).to eq("down")
     end
 
+    it "reports a missing storage device without running smartctl" do
+      expect(ssh_session).to receive(:_exec!).with("readlink -f /dev/disk/by-id/wwn-random-id1").and_return("/dev/disk/by-id/wwn-random-id1\n")
+      expect(Clog).to receive(:emit).with("Storage device is missing", {storage_device_missing: {vm_host_ubid: vm_host.ubid, device_id: "wwn-random-id1"}}).and_call_original
+      expect(vm_host.check_pulse(session:, previous_pulse: pulse)[:reading]).to eq("down")
+    end
+
     it "runs smartctl without -d scsi on non-sd, non-nvme devices" do
       StorageDevice.create(vm_host_id: vm_host.id, name: "EXTRA", total_storage_gib: 100, available_storage_gib: 100, unix_device_list: ["wwn-random-id2"])
       expect(ssh_session).to receive(:_exec!).with("readlink -f /dev/disk/by-id/wwn-random-id2").and_return("vda")
@@ -1230,13 +1235,24 @@ RSpec.describe VmHost do
         ],
         max_file_retention: 120,
         interval: "30s",
-        additional_labels: {ubicloud_resource_id: vm_host.ubid},
+        additional_labels: {ubicloud_resource_id: vm_host.ubid, location_name: "hetzner-fsn1", location_display_name: "eu-central-h1"},
         exclude_metrics: [
           "[{,]device=\"vetho",
           "^(# (HELP|TYPE) )?(node_cpu_frequency_|node_cpu_scaling_(frequency_(min|max)_hertz|governor)|node_schedstat_|node_cooling_device_|node_scrape_collector_)",
         ],
         metrics_dir: "/home/rhizome/host/metrics",
         project_id: "d272dc1f-52ba-4e52-9bcc-f90dce42a226",
+      })
+    end
+
+    it "adds the data center label when the host has one" do
+      vm_host.update(data_center: "FSN1-DC16")
+
+      expect(vm_host.metrics_config[:additional_labels]).to eq({
+        ubicloud_resource_id: vm_host.ubid,
+        location_name: "hetzner-fsn1",
+        location_display_name: "eu-central-h1",
+        data_center: "FSN1-DC16",
       })
     end
   end

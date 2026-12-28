@@ -79,6 +79,86 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
     end
   end
 
+  describe ".repository_id" do
+    let(:far_future) { now + 60 * 60 * 24 * 365 * 1000 }
+
+    def create_repository(last_job_at:, default_branch: "main", schedule: far_future)
+      repository = GithubRepository.create(installation_id: installation.id, name: "ubicloud/ubicloud", last_job_at:, default_branch:)
+      strand = Strand.create_with_id(repository, prog: "Github::GithubRepositoryNexus", label: "wait", schedule:)
+      [repository, strand]
+    end
+
+    it "creates the repository and strand if the repository does not exist" do
+      id = described_class.repository_id(installation, "ubicloud/ubicloud", "main")
+      repository = GithubRepository[id]
+      expect(repository.name).to eq("ubicloud/ubicloud")
+      expect(repository.default_branch).to eq("main")
+      expect(repository.last_job_at).to eq(now)
+      expect(Strand[id].label).to eq("wait")
+    end
+
+    it "creates a backdated repository if the repository does not exist and update_last_job_at is false" do
+      id = described_class.repository_id(installation, "ubicloud/ubicloud", nil, update_last_job_at: false)
+      repository = GithubRepository[id]
+      expect(repository.last_job_at).to be < GithubRepository::NO_RUNNER_LAST_JOB_CUTOFF
+      expect(repository.default_branch).to be_nil
+      expect(Strand[id].label).to eq("wait")
+    end
+
+    it "does not update the repository or strand if last_job_at is recent and default branch is unchanged" do
+      repository, strand = create_repository(last_job_at: now - 60)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", "main")).to eq(repository.id)
+      expect(repository.reload.last_job_at).to eq(now - 60)
+      expect(repository.default_branch).to eq("main")
+      expect(strand.reload.schedule).to eq(far_future)
+    end
+
+    it "does not update the repository or strand if last_job_at is recent and default branch is nil" do
+      repository, strand = create_repository(last_job_at: now - 60)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", nil)).to eq(repository.id)
+      expect(repository.reload.last_job_at).to eq(now - 60)
+      expect(repository.default_branch).to eq("main")
+      expect(strand.reload.schedule).to eq(far_future)
+    end
+
+    it "updates last_job_at and schedules the strand if last_job_at is not recent" do
+      repository, strand = create_repository(last_job_at: now - 2 * 60 * 60)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", nil)).to eq(repository.id)
+      expect(repository.reload.last_job_at).to be_within(60).of(Time.now)
+      expect(repository.default_branch).to eq("main")
+      expect(strand.reload.schedule).to be < far_future
+    end
+
+    it "updates last_job_at and wakes the strand of a repository that has not had runners" do
+      repository, strand = create_repository(last_job_at: now - described_class::BACKDATE_LAST_JOB_AT, default_branch: nil)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", "main")).to eq(repository.id)
+      expect(repository.reload.last_job_at).to be_within(60).of(Time.now)
+      expect(repository.default_branch).to eq("main")
+      expect(GithubRepository.with_runners.all).to eq [repository]
+      expect(strand.reload.schedule).to be < far_future
+    end
+
+    it "updates default branch and last_job_at and schedules the strand if default branch changed" do
+      repository, strand = create_repository(last_job_at: now - 60)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", "develop")).to eq(repository.id)
+      expect(repository.reload.default_branch).to eq("develop")
+      expect(repository.last_job_at).not_to eq(now - 60)
+      expect(repository.last_job_at).to be_within(60).of(Time.now)
+      expect(strand.reload.schedule).to be < far_future
+    end
+
+    it "does not update the repository or strand of an existing repository if update_last_job_at is false" do
+      last_job_at = now - 2 * 60 * 60
+      repository, strand = create_repository(last_job_at:)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", "main", update_last_job_at: false)).to eq(repository.id)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", nil, update_last_job_at: false)).to eq(repository.id)
+      expect(described_class.repository_id(installation, "ubicloud/ubicloud", "develop", update_last_job_at: false)).to eq(repository.id)
+      expect(repository.reload.last_job_at).to eq(last_job_at)
+      expect(repository.default_branch).to eq("main")
+      expect(strand.reload.schedule).to eq(far_future)
+    end
+  end
+
   describe ".check_queued_jobs" do
     it "creates extra runner if needed" do
       GithubCustomLabel.create(installation_id: installation.id, name: "custom-label-1", alias_for: "ubicloud-standard-4")
@@ -129,13 +209,37 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       expect(schedules.last).to eq(now + 59.5)
     end
 
-    it "raises if runtime is too long" do
-      expect(nx).to receive(:clock_time).and_return(0, 81)
+    it "stops checking runs if runtime is too long, creating runners for runs already checked" do
+      expect(nx).to receive(:clock_time).and_return(0, 0, 61)
       expect(client).to receive(:repository_workflow_runs).and_return({workflow_runs: [
-        {id: 1, run_attempt: 2, status: "queued", created_at: now},
+        {id: 1, run_attempt: 1, status: "queued", created_at: now},
+        {id: 2, run_attempt: 1, status: "queued", created_at: now},
       ]})
       expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 100, limit: 100)).at_least(:once)
-      expect { nx.check_queued_jobs(nap_seconds: nil) }.to raise_error(RuntimeError)
+      expect(client).to receive(:workflow_run_attempt_jobs).with("ubicloud/ubicloud", 1, 1).and_return({jobs: [
+        {status: "queued", labels: ["ubicloud"]},
+      ]})
+      expect(client).not_to receive(:workflow_run_attempt_jobs).with("ubicloud/ubicloud", 2, 1)
+
+      expect { expect { nx.check_queued_jobs(nap_seconds: nil) }.to nap(5 * 60) }.to change(GithubRunner, :count).from(0).to(1)
+    end
+
+    it "bases the deadline on the thread's apoptosis_at if set" do
+      Thread.current[:apoptosis_at] = 100
+      expect(nx).to receive(:clock_time).and_return(69, 71)
+      expect(client).to receive(:repository_workflow_runs).and_return({workflow_runs: [
+        {id: 1, run_attempt: 1, status: "queued", created_at: now},
+        {id: 2, run_attempt: 1, status: "queued", created_at: now},
+      ]})
+      expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 100, limit: 100)).at_least(:once)
+      expect(client).to receive(:workflow_run_attempt_jobs).with("ubicloud/ubicloud", 1, 1).and_return({jobs: [
+        {status: "queued", labels: ["ubicloud"]},
+      ]})
+      expect(client).not_to receive(:workflow_run_attempt_jobs).with("ubicloud/ubicloud", 2, 1)
+
+      expect { expect { nx.check_queued_jobs(nap_seconds: nil) }.to nap(5 * 60) }.to change(GithubRunner, :count).from(0).to(1)
+    ensure
+      Thread.current[:apoptosis_at] = nil
     end
 
     it "asks GitHub only for runs created in the last 7 days" do
@@ -343,9 +447,9 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       repository.update(access_key: "key")
       expect(Config).to receive(:enable_github_workflow_poller).and_return(false)
       transaction_started = false
-      allow(DB).to receive(:transaction).and_wrap_original do |m, *args, **kwargs, &block|
-        transaction_started = true if kwargs == {savepoint: true}
-        m.call(*args, **kwargs, &block)
+      allow(Prog::Base).to receive(:transaction).and_wrap_original do |m, **kwargs, &block|
+        transaction_started = true
+        m.call(**kwargs, &block)
       end
       st = nx.strand
       expect(st).to receive(:prog_class).and_return(class_double(nx.class, new: nx))
@@ -456,12 +560,13 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       allow(CloudflareClient).to receive(:new).and_return(cloudflare_client)
     end
 
-    it "destroys cache entries one at a time, then the blob storage, creates a new one, and hops to wait" do
+    it "destroys cache entries, napping if past the deadline, then the blob storage, creates a new one, and hops to wait" do
       installation.update(allocator_preferences: {"location_filter" => [Location::LEASEWEB_WDC02_ID]})
       repository.update(access_key: "access-key")
       nx.incr_reset_blob_storage
       entry = GithubCacheEntry.create(repository_id: repository.id, key: "k1", version: "v1", scope: "main", upload_id: "upload-1", committed_at: Time.now, created_by: "3c9a861c-ab14-8218-a175-875ebb652f7b")
       expect(blob_storage_client).to receive(:delete_object).with(bucket: repository.bucket_name, key: entry.blob_key)
+      expect(nx).to receive(:clock_time).and_return(0, 21, 0)
       expect { nx.recreate_blob_storage }.to nap(0)
       expect(entry.exists?).to be(false)
 
@@ -566,7 +671,7 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       expect(repository).to exist
     end
 
-    it "destroys cache entries one at a time, then blob storage if has one" do
+    it "naps after destroying a cache entry if past the deadline, then destroys blob storage if has one" do
       repository.update(access_key: "access_key")
       entries = Array.new(2) do
         GithubCacheEntry.create(repository_id: repository.id, key: "k#{it}", version: "v#{it}", scope: "main", upload_id: "upload-#{it}", committed_at: Time.now, created_by: "3c9a861c-ab14-8218-a175-875ebb652f7b")
@@ -578,11 +683,30 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       end
       expect(nx.github_repository).to receive(:destroy_blob_storage)
 
+      expect(nx).to receive(:clock_time).and_return(0, 21, 0, 21, 0)
       expect { nx.destroy_cache_entries }.to nap(0)
       expect(repository.cache_entries_dataset.count).to eq 1
       expect { nx.destroy_cache_entries }.to nap(0)
       expect(repository.cache_entries_dataset.count).to eq 0
       expect { nx.destroy_cache_entries }.to exit({"msg" => "github repository destroyed"})
+      expect(repository).not_to exist
+    end
+
+    it "destroys all cache entries, blob storage, and repository in a single run if under the deadline" do
+      repository.update(access_key: "access_key")
+      entries = Array.new(2) do
+        GithubCacheEntry.create(repository_id: repository.id, key: "k#{it}", version: "v#{it}", scope: "main", upload_id: "upload-#{it}", committed_at: Time.now, created_by: "3c9a861c-ab14-8218-a175-875ebb652f7b")
+      end
+      blob_storage_client = instance_double(Aws::S3::Client)
+      allow(Aws::S3::Client).to receive(:new).and_return(blob_storage_client)
+      entries.each do |entry|
+        expect(blob_storage_client).to receive(:delete_object).with(bucket: repository.bucket_name, key: entry.blob_key)
+      end
+      expect(nx.github_repository).to receive(:destroy_blob_storage)
+
+      expect { nx.destroy_cache_entries }.to exit({"msg" => "github repository destroyed"})
+      expect(entries[0]).not_to exist
+      expect(entries[1]).not_to exist
       expect(repository).not_to exist
     end
 
@@ -595,23 +719,17 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       expect(repository).not_to exist
     end
 
-    it "deletes blob storage outside of the transaction and destroys records inside the transaction" do
+    it "destroys cache entries outside of a transaction and destroys the repository inside a transaction" do
       entry = GithubCacheEntry.create(repository_id: repository.id, key: "k1", version: "v1", scope: "main", upload_id: "upload-123", committed_at: Time.now, created_by: "3c9a861c-ab14-8218-a175-875ebb652f7b")
       st = nx.strand
       st.update(label: "destroy_cache_entries")
       repository.incr_destroying
       in_transaction = false
-      allow(DB).to receive(:transaction).and_wrap_original do |m, *args, **kwargs, &block|
-        if kwargs == {savepoint: true}
-          begin
-            in_transaction = true
-            m.call(*args, **kwargs, &block)
-          ensure
-            in_transaction = false
-          end
-        else
-          m.call(*args, **kwargs, &block)
-        end
+      allow(Prog::Base).to receive(:transaction).and_wrap_original do |m, **kwargs, &block|
+        in_transaction = true
+        m.call(**kwargs, &block)
+      ensure
+        in_transaction = false
       end
       blob_storage_client = instance_double(Aws::S3::Client)
       allow(Aws::S3::Client).to receive(:new).and_return(blob_storage_client)
@@ -619,19 +737,15 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
         expect(in_transaction).to be false
       end
       destroyed = []
-      expect(DeletedRecord).to receive(:create).twice.and_wrap_original do |m, **kwargs|
-        expect(in_transaction).to be true
-        destroyed << kwargs[:model_name]
+      expect(DeletedRecord).to receive(:new).twice.and_wrap_original do |m, **kwargs|
+        destroyed << [kwargs[:model_name], in_transaction]
         m.call(**kwargs)
       end
 
-      expect(st.unsynchronized_run).to be_a Prog::Base::Nap
-      expect(entry).not_to exist
-      expect(repository).to exist
-
       st.unsynchronized_run
+      expect(entry).not_to exist
       expect(repository).not_to exist
-      expect(destroyed).to eq ["GithubCacheEntry", "GithubRepository"]
+      expect(destroyed).to eq [["GithubCacheEntry", false], ["GithubRepository", true]]
     end
 
     it "deletes resource and pops" do

@@ -82,6 +82,26 @@ a new image, a migration and a restart.
    containers one at a time. Whether the old and new versions can run
    side by side during a migration depends on the migration: read it, as
    in step 1 of [Before you start](#before-you-start).
+
+   **If the upgrade contains `migrate/20261217_drop_spdk.rb`**, use that
+   order: it and `migrate/20261218_drop_spdk_installation.rb` remove columns
+   and a table that older versions still read. They delete the record of
+   volumes on SPDK, the storage backend before ubiblk, and the new version
+   can't run such volumes. So first check, on the old version, that both of
+   these are 0:
+
+   ```ruby
+   DB[:spdk_installation].count
+   DB[:vm_storage_volume].exclude(spdk_installation_id: nil).count
+   ```
+
+   If they aren't, don't upgrade yet. The old version can't move a volume to
+   ubiblk, so replace the virtual machines that have one. Then remove SPDK
+   from the hosts with the old version, which still has the code for it:
+
+   ```ruby
+   DB[:spdk_installation].select_map(:id).each { Prog::Storage::RemoveSpdk.assemble(it) }
+   ```
 3. **Restart the processes** on the new image. In a rolling restart:
    - `web`: replace containers one at a time behind the load balancer.
    - `respirate`: send `SIGTERM`. It stops taking new strands, waits up
@@ -152,6 +172,10 @@ pause or destroy from the page:
 | Semaphore | Raises one named semaphore on every resource of a class at once or at an interval: reconfigure DNS servers, refresh certificates, restart virtual machines, patch hosts and similar |
 | Patch (`RolloutPatch`) | Installs operating system updates on chosen hosts, a few at a time; hosts are drained and rebooted as needed; can install a named custom kernel |
 | SSH configuration (`RolloutSshdConfig`) | Re-applies the SSH server configuration to hosts |
+
+Some changes need a step of their own on hosts you already have, after the
+rhizome rollout. The [kernel TLS guard](hardening.md#kernel-tls-guard-on-hosts)
+is one: raise the semaphore `enable_ktls_guard` on them.
 
 Before a large rollout, try it on one host or location, by listing only
 that location. Roll hosts out in an order that never takes every host that

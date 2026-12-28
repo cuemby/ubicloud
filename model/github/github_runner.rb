@@ -24,6 +24,11 @@ class GithubRunner < Sequel::Model
     [Config.github_runner_aws_location_id, Config.github_runner_gcp_location_id].compact
   end
 
+  def self.force_stop(ids)
+    incr_skip_deregistration(ids)
+    incr_destroy(ids)
+  end
+
   dataset_module do
     def total_active_runner_vcpus
       left_join(:strand, id: Sequel[:github_runner][:id])
@@ -80,10 +85,6 @@ class GithubRunner < Sequel::Model
 
   def job_url
     "#{run_url}/job/#{job_id}"
-  end
-
-  def runner_url
-    "#{repository_url}/settings/actions/runners/#{runner_id}" if runner_id
   end
 
   def observe_duration(stage, duration, concurrency_limited:)
@@ -224,6 +225,12 @@ class GithubRunner < Sequel::Model
     # Can be changed to only job_id after all GitHubRunner with
     # with workflow_job set also have these other columns set
     !!(job_id || workflow_job)
+  end
+
+  def duration
+    if ready_at && (started_at = job_started_at)
+      ((completed_at || Time.now) - [ready_at, started_at].max).ceil
+    end
   end
 
   def workflow_run_create_date

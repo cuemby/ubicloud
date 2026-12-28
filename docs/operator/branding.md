@@ -24,7 +24,7 @@ like Ubicloud.
 | `LOGO_PATH` | `/logo-primary.png` | The logo on light backgrounds: sign-in pages, the mobile top bar, emails and invoice PDFs |
 | `LOGO_WHITE_PATH` | `/logo-white.png` | The logo on the coloured sidebar |
 | `FAVICON_PATH` | `/favicon.ico` | The favicon of the console and the admin site |
-| `PRIMARY_COLOR` | not set: Tailwind's orange | The brand colour of the console, the admin site and emails |
+| `PRIMARY_COLOR` | not set: orange (`#ea580c`) | The brand colour of the console, the admin site and emails |
 
 The defaults in the table that start with `$WEBSITE_URL` or `$DOCS_URL`
 follow those settings: setting `WEBSITE_URL` alone moves every
@@ -58,10 +58,11 @@ To use other images without changing `public/`, mount a directory into
 `PRIMARY_COLOR` is a `#rrggbb` value used as shade 600 of the console's
 `primary` colour, the shade of buttons and links. The other shades,
 from 50 to 950, are blended from it towards white and black. The
-console's Tailwind classes use `primary-NNN`, whose values are CSS
-variables that default to Tailwind's orange; when `PRIMARY_COLOR` is set,
-the console layout replaces the variables in an inline style element,
-which its Content-Security-Policy allows by hash. The admin site's
+console's stylesheet, `assets/css/app.css`, uses them through
+`--primary-NNN` CSS variables, which default to its `--orange-NNN`
+colours; when `PRIMARY_COLOR` is set, the console layout replaces the
+variables in an inline style element, which its Content-Security-Policy
+allows by hash. The admin site's
 accent and link colours and the emails' button and background colours
 follow the same setting.
 

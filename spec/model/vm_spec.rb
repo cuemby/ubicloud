@@ -230,6 +230,21 @@ RSpec.describe Vm do
     end
   end
 
+  describe "#display_size" do
+    it "names b300 VMs of the current and the earlier per-GPU shape by their size" do
+      [[28, 248], [24, 216]].product([1, 2, 4, 8]).each do |(vcpus_per_gpu, memory_gib_per_gpu), gpu_count|
+        vcpus = gpu_count * vcpus_per_gpu
+        vm = create_vm(vcpus:, cpu_percent_limit: vcpus * 100, memory_gib: gpu_count * memory_gib_per_gpu)
+        expect(vm.display_size).to eq("b300-#{gpu_count}")
+      end
+    end
+
+    it "finds the current b300 sizes by name before the earlier shapes" do
+      expect(Option::VmSizes.select { it.name == "b300-8" }.map(&:vcpus)).to eq([224, 192])
+      expect(Validation.validate_vm_size("b300-8", "x64").vcpus).to eq(224)
+    end
+  end
+
   describe "#cloud_hypervisor_cpu_topology" do
     it "scales a single-socket hyperthreaded system" do
       vmh = create_vm_host(total_cpus: 12, total_cores: 6, total_dies: 1, total_sockets: 1)
@@ -245,8 +260,8 @@ RSpec.describe Vm do
 
     it "scales the b300 sizes on B300 hosts with a die per package or per CCD" do
       {
-        [192, 96, 2] => {"b300-1" => "2:12:1:1", "b300-2" => "2:24:1:1", "b300-4" => "2:48:1:1", "b300-8" => "2:48:1:2"},
-        [256, 128, 16] => {"b300-1" => "2:12:1:1", "b300-2" => "2:12:2:1", "b300-4" => "2:16:3:1", "b300-8" => "2:8:6:2"},
+        [256, 128, 2] => {"b300-1" => "2:14:1:1", "b300-2" => "2:28:1:1", "b300-4" => "2:56:1:1", "b300-8" => "2:56:1:2"},
+        [256, 128, 16] => {"b300-1" => "2:14:1:1", "b300-2" => "2:14:2:1", "b300-4" => "2:14:4:1", "b300-8" => "2:8:7:2"},
       }.each do |(total_cpus, total_cores, total_dies), topologies|
         vmh = create_vm_host(total_cpus:, total_cores:, total_dies:, total_sockets: 2)
         topologies.each do |size, topology|
@@ -269,10 +284,22 @@ RSpec.describe Vm do
       expect { vm.cloud_hypervisor_cpu_topology }.to raise_error RuntimeError, "BUG"
     end
 
-    it "crashes if cores allocated per die is not uniform number" do
-      vmh = create_vm_host(total_cpus: 1, total_cores: 1, total_dies: 1, total_sockets: 1, used_cores: 0)
-      vm = create_vm(vm_host_id: vmh.id, family: "standard", vcpus: 4)
-      expect { vm.cloud_hypervisor_cpu_topology }.to raise_error RuntimeError, "BUG: need uniform number of cores allocated per die"
+    it "uses fewer dies when the cores do not split evenly over the dies" do
+      vmh = create_vm_host(total_cpus: 32, total_cores: 16, total_dies: 2, total_sockets: 1)
+      vm = create_vm(vm_host_id: vmh.id, family: "standard", vcpus: 30)
+      expect(vm.cloud_hypervisor_cpu_topology.to_s).to eq("2:15:1:1")
+    end
+
+    it "keeps the dies when the cores split evenly over the dies" do
+      vmh = create_vm_host(total_cpus: 32, total_cores: 16, total_dies: 2, total_sockets: 1)
+      vm = create_vm(vm_host_id: vmh.id, family: "standard", vcpus: 28)
+      expect(vm.cloud_hypervisor_cpu_topology.to_s).to eq("2:7:2:1")
+    end
+
+    it "uses fewer packages when the cores do not split evenly over the packages" do
+      vmh = create_vm_host(total_cpus: 24, total_cores: 12, total_dies: 2, total_sockets: 2)
+      vm = create_vm(vm_host_id: vmh.id, family: "standard", vcpus: 14)
+      expect(vm.cloud_hypervisor_cpu_topology.to_s).to eq("2:7:1:1")
     end
 
     it "crashes if the vcpus is an odd number" do
@@ -315,29 +342,6 @@ RSpec.describe Vm do
       vmh = create_vm_host(total_cpus: 12, total_cores: 12, total_dies: 1, total_sockets: 1)
       vm = create_vm(vm_host_id: vmh.id, family: "burstable", vcpus: 1)
       expect(vm.cloud_hypervisor_cpu_topology.to_s).to eq("1:1:1:1")
-    end
-  end
-
-  describe "#update_spdk_version" do
-    let(:vmh) { create_vm_host }
-    let(:vm) {
-      v = create_vm(vm_host_id: vmh.id)
-      Strand.create_with_id(v, prog: "Vm::Nexus", label: "wait")
-      v
-    }
-
-    it "can update spdk version" do
-      spdk_installation = SpdkInstallation.create_with_id(vmh, version: "b", allocation_weight: 100, vm_host_id: vmh.id)
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0)
-
-      vm.update_spdk_version("b")
-
-      expect(vm.vm_storage_volumes.first.spdk_installation_id).to eq(spdk_installation.id)
-      expect(vm.update_spdk_dependency_set?(cached: false)).to be true
-    end
-
-    it "fails if spdk installation not found" do
-      expect { vm.update_spdk_version("b") }.to raise_error RuntimeError, "SPDK version b not found on host"
     end
   end
 
@@ -487,8 +491,7 @@ RSpec.describe Vm do
       end
 
       it "skips volumes without vhost_block_backend" do
-        spdk_installation = SpdkInstallation.create_with_id(vmh, version: "spdk1", allocation_weight: 100, cpu_count: 2, vm_host_id: vmh.id)
-        VmStorageVolume.create(vm_id: pulse_vm.id, disk_index: 0, size_gib: 10, boot: true, spdk_installation_id: spdk_installation.id)
+        VmStorageVolume.create(vm_id: pulse_vm.id, disk_index: 0, size_gib: 10, boot: true)
 
         expected_cmd = "systemctl is-active #{pulse_vm.inhost_name} #{pulse_vm.inhost_name}-dnsmasq"
         expect(session[:ssh_session]).to receive(:_exec!).with(expected_cmd).and_return("active\nactive\n")
@@ -527,7 +530,6 @@ RSpec.describe Vm do
   describe "#storage_volumes" do
     let(:total_cpus) { 16 }
     let(:vm_host) { create_vm_host(accepts_slices: true, total_cpus:, total_cores: 8, total_dies: 4, total_sockets: 2) }
-    let(:spdk_installation) { SpdkInstallation.create_with_id(vm_host.id, vm_host_id: vm_host.id, version: "spdk1", allocation_weight: 100, cpu_count: 2) }
     let(:storage_device) { StorageDevice.create(vm_host_id: vm_host.id, name: "default", available_storage_gib: 200, total_storage_gib: 200) }
     let(:boot_image) { BootImage.create(name: "boot_image", version: "1", vm_host_id: vm_host.id, activated_at: Time.now, size_gib: 1) }
     let(:kek) { StorageKeyEncryptionKey.create_random(auth_data: "auth_data") }
@@ -535,19 +537,16 @@ RSpec.describe Vm do
     let(:vm) { create_vm(vm_host_id: vm_host.id) }
 
     before do
-      spdk_installation
       storage_device
       boot_image
 
       VmStorageVolume.create(
         vm_id: vm.id, disk_index: 0, size_gib: 1, boot: true,
         boot_image_id: boot_image.id, key_encryption_key_1_id: kek.id,
-        spdk_installation_id: spdk_installation.id, use_bdev_ubi: false,
         storage_device_id: storage_device.id,
       )
       VmStorageVolume.create(
         vm_id: vm.id, disk_index: 1, size_gib: 100, boot: false,
-        spdk_installation_id: spdk_installation.id, use_bdev_ubi: true,
         storage_device_id: storage_device.id, max_read_mbytes_per_sec: 200,
         max_write_mbytes_per_sec: 300, vhost_block_backend_id: vbb.id, vring_workers: 4,
       )
@@ -567,15 +566,13 @@ RSpec.describe Vm do
       expect(vm.storage_volumes).to eq([
         {"boot" => true, "image" => "boot_image", "image_version" => "1", "size_gib" => 1,
          "device_id" => expected_device_id_0, "disk_index" => 0, "encrypted" => true,
-         "spdk_version" => "spdk1", "use_bdev_ubi" => false,
          "storage_device" => "default", "read_only" => false,
          "max_read_mbytes_per_sec" => nil,
          "max_write_mbytes_per_sec" => nil,
-         "vhost_block_backend_version" => nil, "num_queues" => 1, "queue_size" => 256,
+         "vhost_block_backend_version" => nil, "num_queues" => nil, "queue_size" => 64,
          "copy_on_read" => false, "slice_name" => "system.slice", "track_written" => false},
         {"boot" => false, "image" => nil, "image_version" => nil, "size_gib" => 100,
          "device_id" => expected_device_id_1, "disk_index" => 1, "encrypted" => false,
-         "spdk_version" => "spdk1", "use_bdev_ubi" => true,
          "storage_device" => "default", "read_only" => false,
          "max_read_mbytes_per_sec" => 200,
          "max_write_mbytes_per_sec" => 300,
@@ -698,7 +695,7 @@ RSpec.describe Vm do
         io = cpu_number < 2
         VmHostCpu.create(vm_host_id: vmh.id, cpu_number:, io:, vm_host_slice_id: (slice&.id unless io))
       end
-      VmStorageVolume.create(vm_id: vm.id, disk_index: 0, size_gib: 20, boot: true, use_bdev_ubi: false, storage_device_id: sd.id)
+      VmStorageVolume.create(vm_id: vm.id, disk_index: 0, size_gib: 20, boot: true, storage_device_id: sd.id)
       vm
     end
 
@@ -824,6 +821,18 @@ RSpec.describe Vm do
       expect(json["ib_devices"]).to eq([["19:00.0", 101, 104]])
     end
 
+    it "lists the devices by slot, whatever order they are stored in" do
+      project.set_ff_infiniband(true)
+      [["f2:00.0", 147, "ef:00.0", 144], ["1c:00.0", 104, "19:00.0", 101], ["9d:00.0", 217, "9a:00.0", 214]].each do |gpu_slot, gpu_group, nic_slot, nic_group|
+        gpu = PciDevice.create(vm_host_id: vmh.id, vm_id: vm.id, slot: gpu_slot, device_class: "0302", vendor: "10de", device: "3182", numa_node: 0, iommu_group: gpu_group)
+        PciDevice.create(vm_host_id: vmh.id, vm_id: vm.id, slot: nic_slot, device_class: "0207", vendor: "15b3", device: "1023", numa_node: 0, iommu_group: nic_group, gpu_id: gpu.id)
+      end
+
+      json = JSON.parse(vm.params_json)
+      expect(json["pci_devices"]).to eq([["1c:00.0", 104], ["9d:00.0", 217], ["f2:00.0", 147]])
+      expect(json["ib_devices"]).to eq([["19:00.0", 101, 104], ["9a:00.0", 214, 217], ["ef:00.0", 144, 147]])
+    end
+
     it "does not append the serial console for non-runner vms" do
       expect(JSON.parse(vm.params_json)["append_serial_console"]).to be false
     end
@@ -879,6 +888,12 @@ RSpec.describe Vm do
       it "fails without a slice" do
         add_gpu("9d:00.0", 1, 217)
         expect { vm.params_json(vnuma: true) }.to raise_error RuntimeError, "BUG: guest NUMA nodes need a slice"
+      end
+
+      it "fails on cloud hypervisor" do
+        add_gpu("9d:00.0", 1, 217)
+        add_slice([0, 1])
+        expect { vm.params_json(vnuma: true, hypervisor: "ch") }.to raise_error RuntimeError, "BUG: guest NUMA nodes need QEMU"
       end
 
       it "fails if the cpus of the slice on a NUMA node don't match the vCPUs of its socket" do

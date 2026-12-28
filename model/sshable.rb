@@ -12,7 +12,7 @@ class Sshable < Sequel::Model
   # in sshable_spec.rb.
   unrestrict_primary_key
 
-  plugin ResourceMethods, encrypted_columns: [:raw_private_key_1, :raw_private_key_2]
+  plugin ResourceMethods, redacted_columns: :host_keys, encrypted_columns: [:raw_private_key_1, :raw_private_key_2]
 
   SSH_CONNECTION_ERRORS = [
     Net::SSH::Disconnect,
@@ -95,24 +95,29 @@ class Sshable < Sequel::Model
     cmd(cmd_str, **args)
   end
 
+  def clock_time
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
   def cmd_json(cmd, **args)
     JSON.parse(cmd(cmd, **args))
   end
 
-  def cmd(cmd, stdin: nil, log: true, timeout: :default, session: nil, observe: true, max_output: nil)
-    start = Time.now
+  def cmd(cmd, stdin: nil, log: true, timeout: MAX_TIMEOUT, session: nil, observe: true, max_output: nil)
+    start = clock_time
     stdout = StringIO.new
     stderr = StringIO.new
     exit_code = nil
     exit_signal = nil
     channel_duration = nil
 
-    if timeout == :default
-      timeout = if (apoptosis_at = Thread.current[:apoptosis_at])
-        (apoptosis_at - start - 2).to_i.clamp(1, MAX_TIMEOUT)
-      else
-        MAX_TIMEOUT
-      end
+    if (apoptosis_at = Thread.current[:apoptosis_at])
+      max_timeout = (apoptosis_at - start - 10).to_i.clamp(0, nil)
+    end
+
+    timeout = timeout&.clamp(0, max_timeout)
+    if timeout == 0
+      raise SshTimeout.new(cmd, "", "<did not execute due to timeout of 0>", 1, nil)
     end
 
     wait_deadline = if timeout
@@ -122,9 +127,9 @@ class Sshable < Sequel::Model
     command_start = nil
     begin
       sess = session || connect
-      command_start = Time.now
+      command_start = clock_time
       ch = sess.open_channel do |ch|
-        channel_duration = Time.now - start
+        channel_duration = clock_time - start
         ch.exec(cmd) do |ch, success|
           ch.on_data do |ch, data|
             $stderr.write(data) if repl?
@@ -154,14 +159,14 @@ class Sshable < Sequel::Model
       # A caller-supplied session is not in the thread-local cache and its
       # lifecycle is owned by the caller, so leave the cache alone.
       invalidate_cache_entry unless session
-      observe_ssh_command("error", Time.now - command_start) if observe && command_start
+      observe_ssh_command("error", clock_time - command_start) if observe && command_start
       raise
     end
 
     stdout_str = stdout.string.freeze
     stderr_str = stderr.string.freeze
     success = exit_code&.zero?
-    finish = Time.now
+    finish = clock_time
     duration = finish - start
     outcome = if success
       "success"
@@ -175,7 +180,7 @@ class Sshable < Sequel::Model
     observe_ssh_command(outcome, finish - command_start) if observe
 
     if log == true || (log == :on_error && !success)
-      embed = {ubid:, start:, finish:, timeout:, duration:,
+      embed = {ubid:, timeout:, duration:,
                cmd:, exit_code:, exit_signal:}
 
       # Suppress large outputs to avoid annoyance in duplication
@@ -236,11 +241,14 @@ class Sshable < Sequel::Model
 
   # A huge number of settings are needed to isolate net-ssh from the
   # host system and provide some anti-hanging assurance (keepalive,
-  # timeout).
+  # timeout). The kex and encryption lists are in preference order;
+  # rhizome/common/lib/sshd_config_setup.rb relies on it.
   COMMON_SSH_ARGS = {non_interactive: true, timeout: 10,
                      user_known_hosts_file: [], global_known_hosts_file: [],
                      verify_host_key: :accept_new, keys: [], key_data: [], use_agent: false,
                      keepalive: true, keepalive_interval: 3, keepalive_maxcount: 5,
+                     kex: %w[mlkem768x25519-sha256 ecdh-sha2-nistp521 ecdh-sha2-nistp384 ecdh-sha2-nistp256 diffie-hellman-group-exchange-sha256 diffie-hellman-group14-sha256].freeze,
+                     encryption: %w[aes256-ctr aes192-ctr aes128-ctr aes256-gcm@openssh.com aes128-gcm@openssh.com].freeze,
                      proxy: NodelaySocket}.freeze
 
   def maybe_ssh_session_lock_name
@@ -258,10 +266,10 @@ class Sshable < Sequel::Model
     end
 
     # Cache miss.
-    start = Time.now
+    start = clock_time
     begin
       sess = start_fresh_session
-      @connect_duration = Time.now - start
+      @connect_duration = clock_time - start
       Thread.current[:clover_ssh_cache][[host, unix_user]] = sess
 
       if (lock_name = maybe_ssh_session_lock_name)
@@ -278,10 +286,10 @@ LOCK
         end
       end
     rescue
-      ControlPlaneMetrics.observe_ssh_connect(outcome: "error", duration: Time.now - start)
+      ControlPlaneMetrics.observe_ssh_connect(outcome: "error", duration: clock_time - start)
       raise
     end
-    ControlPlaneMetrics.observe_ssh_connect(outcome: "success", duration: Time.now - start)
+    ControlPlaneMetrics.observe_ssh_connect(outcome: "success", duration: clock_time - start)
 
     sess
   end
@@ -305,7 +313,7 @@ LOCK
       Net::SSH::HostKeys.new(keys, host, self, options)
     end
 
-    def add(host, key, options = {})
+    def add(host, key, options = {}.freeze)
       new_host_keys << "#{key.ssh_type} #{[key.to_blob].pack("m0")}"
     end
   end
@@ -320,11 +328,13 @@ LOCK
 
     if block
       Net::SSH.start(host, unix_user, **args) do |session|
+        log_weak_host_key(session)
         add_host_keys(new_host_keys)
         yield session
       end
     else
       sess = Net::SSH.start(host, unix_user, **args)
+      log_weak_host_key(sess)
       add_host_keys(new_host_keys)
       sess
     end
@@ -350,6 +360,8 @@ LOCK
       sess.send_global_request("keepalive@openssh.com") { nil }
       sess.loop { !sess.pending_requests.empty? }
     end
+  rescue *SSH_CONNECTION_ERRORS, Net::SSH::Exception => ex
+    Clog.emit("unable to check for new host keys", Util.exception_to_hash(ex, into: {sshable_check_for_new_host_keys_failure: {ubid:}}))
   end
 
   def invalidate_cache_entry
@@ -380,6 +392,14 @@ LOCK
   HOSTKEYS_PROVE_REQUEST = "hostkeys-prove-00@openssh.com"
   RSA_SIGNATURE_TYPES = %w[ssh-rsa rsa-sha2-256 rsa-sha2-512].freeze
 
+  # Temporary, until weaker host keys are refused.
+  def log_weak_host_key(sess)
+    return unless host_keys&.any? { it.start_with?("ecdsa-sha2-nistp384 ") }
+
+    key_type = sess.transport.algorithms.host_key
+    Clog.emit("sshable weak host key", {sshable_weak_host_key: {ubid:, key_type:}}) unless key_type == "ecdsa-sha2-nistp384"
+  end
+
   # For hosts with known host keys, check if they have additional host keys
   # using OpenSSH protocol extensions. If so, add those keys to host_keys.
   # This allows for newer, stronger keys to be automatically added and used.
@@ -393,7 +413,7 @@ LOCK
         blob = data.read_string
         begin
           key = Net::SSH::Buffer.new(blob).read_key
-        rescue NotImplementedError
+        rescue Net::SSH::UnsupportedKeyType
           # Unsupported key type
           next
         end
@@ -454,7 +474,7 @@ LOCK
   def channel_wait(ch, wait_deadline)
     if wait_deadline
       ch.connection.loop do
-        ch.active? && Time.now < wait_deadline
+        ch.active? && clock_time < wait_deadline
       end
       ch.close
     else

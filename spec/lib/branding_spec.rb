@@ -54,8 +54,8 @@ RSpec.describe Branding do
     end
 
     it "replaces the console's primary colour variables" do
-      expect(described_class.console_style).to start_with(":root{--color-primary-50:244 247 254;")
-      expect(described_class.console_style).to include("--color-primary-600:37 99 235;")
+      expect(described_class.console_style).to start_with("body{--primary-50:#f4f7fe;")
+      expect(described_class.console_style).to include("--primary-600:#2563eb;")
     end
 
     it "replaces the admin site's accent and link colours" do
@@ -67,8 +67,8 @@ RSpec.describe Branding do
     end
 
     it "returns the CSP hash source of the inline style" do
-      # printf '%s' ':root{--color-primary-600:37 99 235;}' | openssl dgst -sha256 -binary | base64
-      expect(described_class.csp_style_sources(":root{--color-primary-600:37 99 235;}")).to eq(["'sha256-dMRVWDAsdL+RsQtWgDc2fHDn5afMeowqrlXPYmMjnwo='"])
+      # printf '%s' 'body{--primary-600:#2563eb;}' | openssl dgst -sha256 -binary | base64
+      expect(described_class.csp_style_sources("body{--primary-600:#2563eb;}")).to eq(["'sha256-S+W9m9XlCo0l7w/UMf2DzJ78imnesBM0iSQ5UU3JAAk='"])
     end
   end
 

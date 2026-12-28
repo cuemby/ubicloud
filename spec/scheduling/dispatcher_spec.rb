@@ -184,6 +184,14 @@ RSpec.describe Scheduling::Dispatcher do
       expect(di.scan.map(&:id)).to eq([st.id])
     end
 
+    it "excludes the AWS instance terminator strand until it is 30 seconds overdue" do
+      st = Strand.create(prog: "Vm::Aws::TerminateInstances", label: "wait", id: Prog::Vm::Aws::TerminateInstances::STRAND_ID)
+      st.update(schedule: Time.now - 10)
+      expect(di.scan).to eq([])
+      st.update(schedule: Time.now - 31)
+      expect(di.scan.map(&:id)).to eq([st.id])
+    end
+
     it "does not include strands outside of partition" do
       st = Strand.create(prog: "Test", label: "wait_exit", id: "00000000-0000-0000-0000-000000000000")
       di = @di = new_dispatcher(partition_number: 2)
@@ -245,6 +253,15 @@ RSpec.describe Scheduling::Dispatcher do
       st.update(schedule: Time.now - 24)
       expect(di.scan_old.map(&:id)).to eq([])
       st.update(schedule: Time.now - 26)
+      expect(di.scan_old.map(&:id)).to eq([st.id])
+    end
+
+    it "excludes the AWS instance terminator strand from old strands until it is 30 seconds overdue" do
+      st = Strand.create(prog: "Vm::Aws::TerminateInstances", label: "wait", id: Prog::Vm::Aws::TerminateInstances::STRAND_ID)
+      di = @di = new_dispatcher(partition_number: 2)
+      st.update(schedule: Time.now - 10)
+      expect(di.scan_old.map(&:id)).to eq([])
+      st.update(schedule: Time.now - 31)
       expect(di.scan_old.map(&:id)).to eq([st.id])
     end
   end
@@ -520,16 +537,14 @@ RSpec.describe Scheduling::Dispatcher do
     end
 
     it "does not print Strand::RunError exceptions, as those are already logged" do
-      st = Strand.create(prog: "Test", label: "bud_failer", schedule: Time.now - 10, lease: Time.now - 10)
+      st = Strand.create(prog: "Test", label: "failer", schedule: Time.now - 10, lease: Time.now - 10)
       telemetry_db
 
       msgs = []
       expect(Clog).to receive(:emit) do |msg, args|
         msgs << msg
-        if msg == "exception terminates strand run"
-          expect(Strand[args[:strand_error][:strand]].parent_id).to eq st.id
-        end
-      end.at_least(:once)
+        expect(args[:strand_error][:strand]).to eq st.ubid
+      end
 
       start_queue = Queue.new
       finish_queue = Queue.new
@@ -540,7 +555,7 @@ RSpec.describe Scheduling::Dispatcher do
       expect(finish_queue.pop(true)).to be true
       expect(current_strands).to be_empty
 
-      expect(msgs).to eq ["hopped", "exception terminates strand run"]
+      expect(msgs).to eq ["exception terminates strand run"]
     end
   end
 end

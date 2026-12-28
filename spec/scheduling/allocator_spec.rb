@@ -54,13 +54,13 @@ RSpec.describe Scheduling::Allocator do
   describe "allocation_request" do
     let(:storage_volumes) {
       [{
-        "use_bdev_ubi" => false,
         "size_gib" => 11,
         "boot" => true,
+        "vring_workers" => 1,
       }, {
-        "use_bdev_ubi" => true,
         "size_gib" => 22,
         "boot" => false,
+        "vring_workers" => 1,
       }]
     }
 
@@ -102,12 +102,52 @@ RSpec.describe Scheduling::Allocator do
       vmh = create_vm_host(total_cpus: 16, total_cores: 8, used_cores: 1, total_hugepages_1g: 54, used_hugepages_1g: 2)
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
 
       described_class.allocate(vm, storage_volumes)
       expect(vm.reload.vm_host_id).to eq(vmh.id)
       expect(vm.vm_storage_volumes.count).to eq(2)
+    end
+
+    describe "with keep_ip4" do
+      let(:vm_hosts) {
+        Array.new(2) do
+          vmh = create_vm_host(total_cpus: 16, total_cores: 8, used_cores: 1, total_hugepages_1g: 54, used_hugepages_1g: 2)
+          BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
+          StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
+          create_vhost_block_backend(vm_host_id: vmh.id)
+          vmh
+        end
+      }
+
+      before do
+        address = Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vm_hosts[0].id)
+        address.populate_ipv4_addresses
+        other_vm = create_vm
+        3.times { |i| AssignedVmAddress.create(dst_vm_id: other_vm.id, ip: address.cidr.nth(i).to_s, address_id: address.id) }
+        AssignedVmAddress.create(dst_vm_id: vm.id, ip: "1.1.1.3", address_id: address.id)
+        Address.create(cidr: "2.1.1.0/30", routed_to_host_id: vm_hosts[1].id).populate_ipv4_addresses
+        Sshable.create_with_id(vm)
+      end
+
+      it "keeps the ip4 address that is assigned before the allocation" do
+        described_class.allocate(vm, storage_volumes, host_filter: [vm_hosts[0].id], keep_ip4: true)
+        expect(vm.reload.vm_host_id).to eq(vm_hosts[0].id)
+        expect(AssignedVmAddress.where(dst_vm_id: vm.id).select_map(:ip).map(&:to_s)).to eq(["1.1.1.3/32"])
+        expect(vm.sshable.host).to eq("1.1.1.3")
+      end
+
+      it "fails if the ip4 address is not routed to the forced host" do
+        expect { described_class.allocate(vm, storage_volumes, host_filter: [vm_hosts[1].id], keep_ip4: true) }
+          .to raise_error RuntimeError, "Vm[\"#{vm.ubid}\"] assigned ip4 address is not routed to the forced host"
+        expect(vm.reload.vm_host_id).to be_nil
+      end
+
+      it "fails if no host is forced" do
+        expect { described_class.allocate(vm, storage_volumes, keep_ip4: true) }
+          .to raise_error RuntimeError, "Vm[\"#{vm.ubid}\"] assigned ip4 address is not routed to the forced host"
+      end
     end
 
     it "handles non-existing family" do
@@ -119,7 +159,7 @@ RSpec.describe Scheduling::Allocator do
       vmh = create_vm_host(family: "premium", total_cpus: 16, total_cores: 8, used_cores: 1, total_hugepages_1g: 54, used_hugepages_1g: 2)
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
 
       described_class.allocate(vm, storage_volumes, family_filter: ["premium", "standard"])
@@ -132,7 +172,7 @@ RSpec.describe Scheduling::Allocator do
       [[plain, "1.1.1.0/30"], [preferred, "2.1.1.0/30"]].each do |vmh, cidr|
         BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
         StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
-        SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+        create_vhost_block_backend(vm_host_id: vmh.id)
         Address.create(cidr:, routed_to_host_id: vmh.id).populate_ipv4_addresses
       end
       expect(Al::Allocation).to receive(:random_score).and_return(0).at_least(:once)
@@ -146,8 +186,8 @@ RSpec.describe Scheduling::Allocator do
     let(:req) {
       Al::Request.new(
         "2464de61-7501-8374-9ab0-416caebe31da", 4, 8, 33,
-        [[1, {"use_bdev_ubi" => true, "size_gib" => 22, "boot" => false}],
-          [0, {"use_bdev_ubi" => false, "size_gib" => 11, "boot" => true}]],
+        [[1, {"size_gib" => 22, "boot" => false}],
+          [0, {"size_gib" => 11, "boot" => true}]],
         "ubuntu-jammy", false, 0, nil, true, 0.65, "x64", ["accepting"], [], [], [], [], [],
         "standard", 400, true, false, false, [],
       )
@@ -499,7 +539,7 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "retrieves candidates without available ipv4 addresses if not ip4_enabled" do
-      req.ip4_enabled = false
+      req.needs_ip4_allocation = false
       vmh1 = create_vm_host(total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
       vmh2 = create_vm_host(total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
       StorageDevice.create(vm_host_id: vmh1.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
@@ -514,7 +554,7 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "retrieves candidates with no ipv4 addresses at all if not ip4_enabled" do
-      req.ip4_enabled = false
+      req.needs_ip4_allocation = false
       vmh1 = create_vm_host(total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
       StorageDevice.create(vm_host_id: vmh1.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh1.id, activated_at: Time.now, size_gib: 3)
@@ -571,7 +611,7 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "retrieves candidates with gpu if gpu_count is zero but host is in a ubicloud provided location" do
-      loc = Location.first(provider: "ubicloud")
+      loc = Location.first(provider: "ubicloud", dedicated: false)
       vmh = create_vm_host(location_id: loc.id, total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
@@ -579,38 +619,24 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       req.location_filter = [loc.id]
       cand = Al::Allocation.candidate_hosts(req)
-      expect(req).to be_single_ubicloud_location
+      expect(req).to be_single_shared_ubicloud_location
       expect(cand.size).to eq(1)
     end
 
-    it "retrieves for a vnuma vm with gpus only hosts of its project" do
-      project_id = Project.create(name: "owner").id
-      hosts = [project_id, nil].map.with_index do |owner, i|
-        vmh = create_vm_host(total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2, project_id: owner)
+    it "excludes hosts with gpu if gpu_count is zero in a dedicated location" do
+      loc = Location[name: "us-west-u1-dedicated"]
+      req.project_id = Project.create(name: "owner").id
+      hosts = [0, 1].map do |num_gpus|
+        vmh = create_vm_host(location_id: loc.id, project_id: req.project_id, total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
         StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
-        Address.create(cidr: "#{i + 1}.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
+        Address.create(cidr: "#{num_gpus + 1}.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
+        num_gpus.times { PciDevice.create(vm_host_id: vmh.id, slot: "01:00.0", device_class: "0302", vendor: "10de", device: "3182", numa_node: 0, iommu_group: 3) }
         BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
-        PciDevice.create(vm_host_id: vmh.id, slot: "01:00.0", device_class: "0302", vendor: "10de", device: "3182", numa_node: 0, iommu_group: 3)
         vmh
       end
-      req.gpu_count = 1
-      req.project_id = project_id
-
-      expect(Al::Allocation.candidate_hosts(req).map { it[:vm_host_id] }).to match_array(hosts.map(&:id))
-      req.vnuma = true
-      expect(Al::Allocation.candidate_hosts(req).map { it[:vm_host_id] }).to eq([hosts.first.id])
-    end
-
-    it "excludes hosts with gpu for a vnuma vm without gpus, even in a ubicloud provided location" do
-      loc = Location.first(provider: "ubicloud")
-      vmh = create_vm_host(location_id: loc.id, total_cpus: 14, total_cores: 7, used_cores: 4, total_hugepages_1g: 10, used_hugepages_1g: 2)
-      StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
-      Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
-      PciDevice.create(vm_host_id: vmh.id, slot: "01:00.0", device_class: "0300", vendor: "vd", device: "dv1", numa_node: 0, iommu_group: 3)
-      BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       req.location_filter = [loc.id]
-      req.vnuma = true
-      expect(Al::Allocation.candidate_hosts(req)).to be_empty
+      expect(req).not_to be_single_shared_ubicloud_location
+      expect(Al::Allocation.candidate_hosts(req).map { it[:vm_host_id] }).to eq([hosts.first.id])
     end
   end
 
@@ -618,8 +644,8 @@ RSpec.describe Scheduling::Allocator do
     let(:req) {
       Al::Request.new(
         "2464de61-7501-8374-9ab0-416caebe31da", 4, 16, 33,
-        [[1, {"use_bdev_ubi" => true, "size_gib" => 22, "boot" => false}],
-          [0, {"use_bdev_ubi" => false, "size_gib" => 11, "boot" => true}]],
+        [[1, {"size_gib" => 22, "boot" => false}],
+          [0, {"size_gib" => 11, "boot" => true}]],
         "ubuntu-jammy", false, 0, nil, true, 0.65, "x64", ["accepting"], [], [], [], [], [],
         "standard", 400,
       )
@@ -636,6 +662,7 @@ RSpec.describe Scheduling::Allocator do
        used_cores: 3,
        total_hugepages_1g: 32,
        used_hugepages_1g: 9,
+       ipv4_available: true,
        num_gpus: 0,
        available_gpus: 0,
        vm_host_id: "15e11815-3d4f-8771-9cac-ce4cdcbda5c1",
@@ -747,7 +774,7 @@ RSpec.describe Scheduling::Allocator do
       vmhds[:available_storage_gib] = 2 * large
       vmhds[:total_storage_gib] = 2 * large
       req.storage_gib = large
-      req.storage_volumes = [[0, {"use_bdev_ubi" => false, "size_gib" => large, "boot" => true}]]
+      req.storage_volumes = [[0, {"size_gib" => large, "boot" => true}]]
 
       score_protected = Al::Allocation.new(vmhds, req).score
 
@@ -815,7 +842,7 @@ RSpec.describe Scheduling::Allocator do
   end
 
   describe "server model preference" do
-    let(:req) { create_req(vm, [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => false}]) }
+    let(:req) { create_req(vm, [{"size_gib" => 85, "encrypted" => false}]) }
     let(:vmhds) {
       {location_id: Location::HETZNER_FSN1_ID,
        vm_host_id: "1d422893-2955-4c2c-b41c-f2ec70bcd60d",
@@ -872,8 +899,8 @@ RSpec.describe Scheduling::Allocator do
     let(:req) {
       Al::Request.new(
         "2464de61-7501-8374-9ab0-416caebe31da", 4, 8, 33,
-        [[1, {"use_bdev_ubi" => true, "size_gib" => 22, "boot" => false}],
-          [0, {"use_bdev_ubi" => false, "size_gib" => 11, "boot" => true}]],
+        [[1, {"size_gib" => 22, "boot" => false}],
+          [0, {"size_gib" => 11, "boot" => true}]],
         "ubuntu-jammy", false, 0.65, "x64", ["accepting"], [], [], [], [],
         "standard", 200,
       )
@@ -978,7 +1005,7 @@ RSpec.describe Scheduling::Allocator do
 
   describe "update" do
     let(:vol) {
-      [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false}]
+      [{"size_gib" => 5, "encrypted" => false, "boot" => false, "vring_workers" => 1}]
     }
 
     before do
@@ -986,7 +1013,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
     end
 
@@ -996,8 +1023,8 @@ RSpec.describe Scheduling::Allocator do
       used_cores = vmh.used_cores
       used_hugepages_1g = vmh.used_hugepages_1g
       available_storage = vmh.storage_devices.sum { it.available_storage_gib }
-      storage_volumes = [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      storage_volumes = [{"size_gib" => 85, "encrypted" => true, "boot" => false, "vring_workers" => 1},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false, "vring_workers" => 1}]
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes)
       vmh.reload
@@ -1018,8 +1045,8 @@ RSpec.describe Scheduling::Allocator do
       used_cores = vmh.used_cores
       used_hugepages_1g = vmh.used_hugepages_1g
       available_storage = vmh.storage_devices.sum { it.available_storage_gib }
-      storage_volumes = [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      storage_volumes = [{"size_gib" => 85, "encrypted" => true, "boot" => false, "vring_workers" => 1},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false, "vring_workers" => 1}]
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes, gpu_count: 1)
       vmh.reload
@@ -1044,7 +1071,7 @@ RSpec.describe Scheduling::Allocator do
       end
       other_vm = create_vm(vm_host_id: vmh.id, local_vetho_ip: "169.254.0.10")
       gpus[1].update(vm_id: other_vm.id)
-      storage_volumes = [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      storage_volumes = [{"size_gib" => 85, "encrypted" => true, "boot" => false, "vring_workers" => 1}]
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes, gpu_count: 2)
       expect(vm.pci_devices.map(&:slot)).to contain_exactly("1c:00.0", "19:00.0", "3c:00.0", "39:00.0")
@@ -1060,8 +1087,8 @@ RSpec.describe Scheduling::Allocator do
       PciDevice.create(vm_host_id: vmh.id, slot: "03:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 1, iommu_group: 3)
       PciDevice.create(vm_host_id: vmh.id, slot: "04:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 2, iommu_group: 4)
       PciDevice.create(vm_host_id: vmh.id, slot: "05:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: nil, iommu_group: 5)
-      described_class.allocate(vm, [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}], gpu_count: 2)
+      described_class.allocate(vm, [{"size_gib" => 85, "encrypted" => true, "boot" => false},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false}], gpu_count: 2)
       vmh.reload
       expect(vm.pci_devices.map(&:iommu_group)).to contain_exactly(2, 3)
     end
@@ -1074,8 +1101,8 @@ RSpec.describe Scheduling::Allocator do
       PciDevice.create(vm_host_id: vmh.id, slot: "03:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 1, iommu_group: 3)
       PciDevice.create(vm_host_id: vmh.id, slot: "04:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 2, iommu_group: 4)
       PciDevice.create(vm_host_id: vmh.id, slot: "05:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: nil, iommu_group: 5)
-      described_class.allocate(vm, [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}], gpu_count: 5)
+      described_class.allocate(vm, [{"size_gib" => 85, "encrypted" => true, "boot" => false},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false}], gpu_count: 5)
       vmh.reload
       expect(vm.pci_devices.map(&:iommu_group)).to contain_exactly(1, 2, 3, 4, 5)
     end
@@ -1088,8 +1115,8 @@ RSpec.describe Scheduling::Allocator do
       PciDevice.create(vm_host_id: vmh.id, slot: "03:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 0, iommu_group: 3)
       PciDevice.create(vm_host_id: vmh.id, slot: "04:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 1, iommu_group: 4)
       PciDevice.create(vm_host_id: vmh.id, slot: "05:00.0", device_class: "0302", vendor: "vd", device: "27b0", numa_node: 1, iommu_group: 5)
-      described_class.allocate(vm, [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}], gpu_count: 2)
+      described_class.allocate(vm, [{"size_gib" => 85, "encrypted" => true, "boot" => false},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false}], gpu_count: 2)
       vmh.reload
       expect(vm.pci_devices.map(&:iommu_group)).to contain_exactly(1, 3)
     end
@@ -1115,7 +1142,7 @@ RSpec.describe Scheduling::Allocator do
         DB[:gpu_partitions_pci_devices].insert(gpu_partition_id: gp.id, pci_device_id: pci.id)
       end
 
-      described_class.allocate(vm, [{"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}], gpu_count: 4)
+      described_class.allocate(vm, [{"size_gib" => 95, "encrypted" => true, "boot" => false}], gpu_count: 4)
       vmh.reload
       expect(vm.pci_devices.map(&:iommu_group)).to contain_exactly(1, 2, 3, 4)
       expect(vm.gpu_partition.id).to eq(gp.id)
@@ -1144,7 +1171,7 @@ RSpec.describe Scheduling::Allocator do
         DB[:gpu_partitions_pci_devices].insert(gpu_partition_id: gp_4.id, pci_device_id: pci.id)
       end
 
-      vol = [{"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      vol = [{"size_gib" => 95, "encrypted" => true, "boot" => false}]
 
       expect {
         described_class.allocate(vm, vol, gpu_count: 2)
@@ -1218,7 +1245,7 @@ RSpec.describe Scheduling::Allocator do
     it "fails concurrent allocations if storage constraints are violated" do
       vm1 = create_vm
       vm2 = create_vm
-      vol = [{"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      vol = [{"size_gib" => 95, "encrypted" => true, "boot" => false}]
       al1 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       al2 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       al1.update(vm1)
@@ -1265,7 +1292,7 @@ RSpec.describe Scheduling::Allocator do
       used_hugepages_1g = vmh.used_hugepages_1g
       vm1 = create_vm
       vm2 = create_vm
-      vol = [{"size_gib" => 60, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      vol = [{"size_gib" => 60, "encrypted" => true, "boot" => false}]
       al1 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       al2 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       expect(VmHost).not_to receive(:[])
@@ -1299,7 +1326,7 @@ RSpec.describe Scheduling::Allocator do
     it "skips a host whose storage a concurrent allocation took" do
       vm1 = create_vm
       vm2 = create_vm
-      vol = [{"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}]
+      vol = [{"size_gib" => 95, "encrypted" => true, "boot" => false}]
       al1 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       al2 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
       expect(al1.allocate(vm1)).not_to be_nil
@@ -1307,12 +1334,29 @@ RSpec.describe Scheduling::Allocator do
       expect(vm2.reload.vm_host_id).to be_nil
     end
 
+    it "skips a host whose last IPv4 address a concurrent allocation took" do
+      address = VmHost.first.assigned_subnets.first
+      other_vm = create_vm
+      3.times { AssignedVmAddress.create(dst_vm_id: other_vm.id, ip: address.cidr.nth(it).to_s, address_id: address.id) }
+      vm1 = create_vm(ip4_enabled: true)
+      vm2 = create_vm(ip4_enabled: true)
+      vm3 = create_vm
+      ip6_req = create_req(vm, vol)
+      ip6_req.needs_ip4_allocation = false
+      al1 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
+      al2 = Al::Allocation.ranked_allocations(create_req(vm, vol)).first
+      al3 = Al::Allocation.ranked_allocations(ip6_req).first
+      expect(al1.allocate(vm1)).not_to be_nil
+      expect(al2.allocate(vm2)).to be_nil
+      expect(vm2.reload.vm_host_id).to be_nil
+      expect(al3.allocate(vm3)).not_to be_nil
+    end
+
     it "succeeds allocation when track_written is set and host has vhost block backend v0.4.1+" do
       vmh = VmHost.first
-      create_vhost_block_backend(vm_host_id: vmh.id, version: "v0.4.1", allocation_weight: 100)
 
       vm = create_vm
-      vol = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false, "track_written" => true, "vring_workers" => 1}]
+      vol = [{"size_gib" => 5, "encrypted" => false, "boot" => false, "track_written" => true, "vring_workers" => 1}]
       create_storage_volumes(vm, vol)
       described_class.allocate(vm, vol)
       expect(vm.reload.vm_host_id).to eq(vmh.id)
@@ -1320,17 +1364,17 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "fails allocation when track_written is set but no host has vhost block backend v0.4.1+" do
+      VhostBlockBackend.dataset.update(version_code: 400)
       vm = create_vm
-      vol = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false, "track_written" => true}]
+      vol = [{"size_gib" => 5, "encrypted" => false, "boot" => false, "track_written" => true}]
       expect { described_class.allocate(vm, vol) }.to raise_error(Scheduling::Allocator::NoSpaceLeft, /no space left on any eligible host/)
     end
 
     it "allocates without boot image filter when using machine_image_version_id" do
-      create_vhost_block_backend(vm_host_id: VmHost.first.id, version: "v0.4.1", allocation_weight: 100)
       vm = create_vm
       miv = create_machine_image_version_metal
       vol = [{
-        "size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false,
+        "size_gib" => 5, "encrypted" => false,
         "boot" => true, "machine_image_version_id" => miv.id,
         "vring_workers" => 1,
       }]
@@ -1362,9 +1406,10 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "fails allocation when machine_image_version_id is set but no host has vhost block backend v0.4.1+" do
+      VhostBlockBackend.dataset.update(version_code: 400)
       vm = create_vm
       miv = create_machine_image_version_metal
-      vol = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => true, "machine_image_version_id" => miv.id}]
+      vol = [{"size_gib" => 5, "encrypted" => false, "boot" => true, "machine_image_version_id" => miv.id}]
       create_storage_volumes(vm, vol)
       expect { described_class.allocate(vm, vol) }.to raise_error(Scheduling::Allocator::NoSpaceLeft, /no space left on any eligible host/)
     end
@@ -1384,26 +1429,23 @@ RSpec.describe Scheduling::Allocator do
     end
 
     it "uses vhost block backend if available" do
-      vmh = VmHost.first
-      vhost_backend = create_vhost_block_backend(vm_host_id: vmh.id)
+      vhost_backend = VhostBlockBackend.first
       vm = create_vm
-      storage_volumes = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false, "vring_workers" => 3}]
+      storage_volumes = [{"size_gib" => 5, "encrypted" => true, "boot" => false, "vring_workers" => 3}]
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes)
       volume = vm.vm_storage_volumes.first
       expect(volume.vhost_block_backend_id).to eq(vhost_backend.id)
-      expect(volume.spdk_installation_id).to be_nil
       expect(volume.vring_workers).to eq(3)
     end
 
     it "assigns correct params to each volume when volumes have different sizes" do
-      vmh = VmHost.first
-      vhost_backend = create_vhost_block_backend(vm_host_id: vmh.id)
+      vhost_backend = VhostBlockBackend.first
       vm = create_vm
       volumes = [
-        {"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => true, "vring_workers" => 2},
-        {"size_gib" => 20, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false, "vring_workers" => 3},
-        {"size_gib" => 14, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false, "vring_workers" => 1},
+        {"size_gib" => 5, "encrypted" => false, "boot" => true, "vring_workers" => 2},
+        {"size_gib" => 20, "encrypted" => false, "boot" => false, "vring_workers" => 3},
+        {"size_gib" => 14, "encrypted" => false, "boot" => false, "vring_workers" => 1},
       ]
       create_storage_volumes(vm, volumes)
       described_class.allocate(vm, volumes)
@@ -1421,19 +1463,6 @@ RSpec.describe Scheduling::Allocator do
       expect(vol3.vring_workers).to eq(1)
     end
 
-    it "uses SPDK if vhost block backend has allocation_weight 0" do
-      vmh = VmHost.first
-      create_vhost_block_backend(vm_host_id: vmh.id, allocation_weight: 0)
-      storage_volumes = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false, "vring_workers" => 3}]
-      vm = create_vm
-      create_storage_volumes(vm, storage_volumes)
-      described_class.allocate(vm, storage_volumes)
-      volume = vm.vm_storage_volumes.first
-      expect(volume.vhost_block_backend_id).to be_nil
-      expect(volume.spdk_installation_id).to eq(vmh.spdk_installations.first.id)
-      expect(volume.vring_workers).to be_nil
-    end
-
     it "allocates the latest active boot image for boot volumes" do
       vmh = VmHost.first
       BootImage.where(vm_host_id: vmh.id).update(activated_at: nil)
@@ -1441,7 +1470,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(vm_host_id: vmh.id, name: "ubuntu-jammy", version: "20200101", activated_at: Time.now, size_gib: 3)
       BootImage.create(vm_host_id: vmh.id, name: "ubuntu-jammy", version: "20240404", activated_at: nil, size_gib: 3)
       vm = create_vm
-      storage_volumes = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => true, "boot" => true}]
+      storage_volumes = [{"size_gib" => 5, "encrypted" => true, "boot" => true, "vring_workers" => 1}]
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes)
       expect(vm.vm_storage_volumes.first.boot_image_id).to eq(bi.id)
@@ -1452,7 +1481,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.where(vm_host_id: vmh.id).update(activated_at: nil)
       vm = create_vm
       expect {
-        described_class.allocate(vm, [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => true, "boot" => true}])
+        described_class.allocate(vm, [{"size_gib" => 5, "encrypted" => true, "boot" => true}])
       }.to raise_error(Scheduling::Allocator::NoSpaceLeft, /no space left on any eligible host/)
     end
 
@@ -1462,7 +1491,7 @@ RSpec.describe Scheduling::Allocator do
       bi = BootImage.create(vm_host_id: vmh.id, name: "ubuntu-jammy", version: "20230303", activated_at: Time.now, size_gib: 3)
       mi = BootImage.create(vm_host_id: vmh.id, name: "ai-model-test-model", version: "20240406", activated_at: Time.now, size_gib: 3)
       BootImage.create(vm_host_id: vmh.id, name: "ai-model-test-model", version: "20240404", activated_at: Time.now, size_gib: 3)
-      storage_volumes = [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => true, "boot" => true}, {"size_gib" => 0, "read_only" => true, "image" => "ai-model-test-model", "boot" => false, "encrypted" => false, "use_bdev_ubi" => false}]
+      storage_volumes = [{"size_gib" => 5, "encrypted" => true, "boot" => true, "vring_workers" => 1}, {"size_gib" => 0, "read_only" => true, "image" => "ai-model-test-model", "boot" => false, "encrypted" => false, "vring_workers" => 1}]
       vm = create_vm
       create_storage_volumes(vm, storage_volumes)
       described_class.allocate(vm, storage_volumes)
@@ -1472,7 +1501,7 @@ RSpec.describe Scheduling::Allocator do
 
     it "calls update_vm" do
       vm = create_vm
-      expect(Al::Allocation).to receive(:update_vm).with(VmHost.first, vm)
+      expect(Al::Allocation).to receive(:update_vm).with(VmHost.first, vm, needs_ip4_allocation: false)
       described_class.allocate(vm, vol)
     end
 
@@ -1480,7 +1509,7 @@ RSpec.describe Scheduling::Allocator do
       vmh = VmHost.first
       vm = create_vm(ip4_enabled: true)
       Sshable.create_with_id(vm)
-      Al::Allocation.update_vm(vmh, vm)
+      Al::Allocation.update_vm(vmh, vm, needs_ip4_allocation: true)
 
       expect(vm.reload.assigned_vm_address).not_to be_nil
       expect(vm.sshable.host).to eq(vm.ip4_string)
@@ -1493,7 +1522,7 @@ RSpec.describe Scheduling::Allocator do
         address.cidr.len.times { |i| AssignedVmAddress.create(dst_vm_id: other_vm.id, ip: address.cidr.nth(i).to_s, address_id: address.id) }
       end
       vm = create_vm(ip4_enabled: true)
-      expect { Al::Allocation.update_vm(vmh, vm) }.to raise_error(RuntimeError, /no ip4 addresses left/)
+      expect { Al::Allocation.update_vm(vmh, vm, needs_ip4_allocation: true) }.to raise_error(RuntimeError, /no ip4 addresses left/)
     end
 
     it "allocates standard VM correctly on arm64 host" do
@@ -1501,7 +1530,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "2.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
       (0..8).each do |i|
         VmHostCpu.create(vm_host_id: vmh.id, cpu_number: i, io: i < 1)
@@ -1511,8 +1540,8 @@ RSpec.describe Scheduling::Allocator do
       used_memory = vmh.used_hugepages_1g
 
       vm = create_vm_from_size("standard-2", "arm64")
-      described_class.allocate(vm, [{"size_gib" => 85, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 95, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}])
+      described_class.allocate(vm, [{"size_gib" => 85, "encrypted" => true, "boot" => false},
+        {"size_gib" => 95, "encrypted" => true, "boot" => false}])
       vmh.reload
       vm.reload
 
@@ -1531,19 +1560,19 @@ RSpec.describe Scheduling::Allocator do
       ])
       existing_id = vm.vm_storage_volumes_dataset.first.id
 
-      described_class.allocate(vm, [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => true}])
+      described_class.allocate(vm, [{"size_gib" => 5, "encrypted" => false, "boot" => true, "vring_workers" => 1}])
 
       volumes = vm.vm_storage_volumes_dataset.all
       expect(volumes.length).to eq 1
       expect(volumes.first.id).to eq(existing_id)
       expect(volumes.first.storage_device_id).not_to be_nil
-      expect(volumes.first.spdk_installation_id).not_to be_nil
+      expect(volumes.first.vhost_block_backend_id).not_to be_nil
     end
   end
 
   describe "project and host selection with slices" do
     let(:vol) {
-      [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false}]
+      [{"size_gib" => 5, "encrypted" => false, "boot" => false, "vring_workers" => 1}]
     }
 
     before do
@@ -1551,7 +1580,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
       (0..16).each do |i|
         VmHostCpu.create(vm_host_id: vmh.id, cpu_number: i, io: i < 2)
@@ -1611,7 +1640,7 @@ RSpec.describe Scheduling::Allocator do
 
   describe "slice selection" do
     let(:vol) {
-      [{"size_gib" => 5, "use_bdev_ubi" => false, "encrypted" => false, "boot" => false}]
+      [{"size_gib" => 5, "encrypted" => false, "boot" => false, "vring_workers" => 1}]
     }
 
     before do
@@ -1619,7 +1648,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "1.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
       (0..16).each do |i|
         VmHostCpu.create(vm_host_id: vmh.id, cpu_number: i, io: i < 2)
@@ -1789,7 +1818,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vh2.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vh2.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vh2.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vh2, vm_host_id: vh2.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vh2.id)
       Address.create(cidr: "1.1.2.0/30", routed_to_host_id: vh2.id).populate_ipv4_addresses
       PciDevice.create(vm_host_id: vh2.id, slot: "01:00.0", device_class: "0300", vendor: "vd", device: "dv1", numa_node: 0, iommu_group: 3)
       PciDevice.create(vm_host_id: vh2.id, slot: "01:00.1", device_class: "0420", vendor: "vd", device: "dv2", numa_node: 0, iommu_group: 3)
@@ -1838,7 +1867,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh2.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh2.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh2.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh2, vm_host_id: vmh2.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh2.id)
       Address.create(cidr: "1.2.1.0/30", routed_to_host_id: vmh2.id).populate_ipv4_addresses
       (0..16).each do |i|
         VmHostCpu.create(vm_host_id: vmh2.id, cpu_number: i, io: i < 2)
@@ -1864,7 +1893,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh2.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh2.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh2.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh2, vm_host_id: vmh2.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh2.id)
       Address.create(cidr: "1.2.1.0/30", routed_to_host_id: vmh2.id).populate_ipv4_addresses
       PciDevice.create(vm_host_id: vmh2.id, slot: "01:00.0", device_class: "0300", vendor: "vd", device: "dv1", numa_node: 0, iommu_group: 3)
       PciDevice.create(vm_host_id: vmh2.id, slot: "01:00.1", device_class: "0420", vendor: "vd", device: "dv2", numa_node: 0, iommu_group: 3)
@@ -1883,7 +1912,7 @@ RSpec.describe Scheduling::Allocator do
       BootImage.create(name: "ubuntu-jammy", version: "20220202", vm_host_id: vmh.id, activated_at: Time.now, size_gib: 3)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor1", available_storage_gib: 100, total_storage_gib: 100)
       StorageDevice.create(vm_host_id: vmh.id, name: "stor2", available_storage_gib: 90, total_storage_gib: 90)
-      SpdkInstallation.create_with_id(vmh, vm_host_id: vmh.id, version: "v1", allocation_weight: 100)
+      create_vhost_block_backend(vm_host_id: vmh.id)
       Address.create(cidr: "2.1.1.0/30", routed_to_host_id: vmh.id).populate_ipv4_addresses
       (0..12).each do |i|
         VmHostCpu.create(vm_host_id: vmh.id, cpu_number: i, io: i < 1)
@@ -1894,8 +1923,8 @@ RSpec.describe Scheduling::Allocator do
 
       # Create a standard VM in a slice
       vm = create_vm_from_size("standard-2", "arm64")
-      described_class.allocate(vm, [{"size_gib" => 40, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 40, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}])
+      described_class.allocate(vm, [{"size_gib" => 40, "encrypted" => true, "boot" => false},
+        {"size_gib" => 40, "encrypted" => true, "boot" => false}])
       vmh.reload
       vm.reload
 
@@ -1916,8 +1945,8 @@ RSpec.describe Scheduling::Allocator do
 
       # Create a burstable VM in a slice
       vm_b1 = create_vm_from_size("burstable-1", "arm64")
-      described_class.allocate(vm_b1, [{"size_gib" => 20, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 20, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}])
+      described_class.allocate(vm_b1, [{"size_gib" => 20, "encrypted" => true, "boot" => false},
+        {"size_gib" => 20, "encrypted" => true, "boot" => false}])
       vmh.reload
       vm_b1.reload
 
@@ -1939,8 +1968,8 @@ RSpec.describe Scheduling::Allocator do
 
       # Create a second burstable VM in a slice. It should go to the same slice
       vm_b2 = create_vm_from_size("burstable-2", "arm64")
-      described_class.allocate(vm_b2, [{"size_gib" => 20, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false},
-        {"size_gib" => 20, "use_bdev_ubi" => false, "encrypted" => true, "boot" => false}])
+      described_class.allocate(vm_b2, [{"size_gib" => 20, "encrypted" => true, "boot" => false},
+        {"size_gib" => 20, "encrypted" => true, "boot" => false}])
       vmh.reload
       vm_b2.reload
       slice_b.reload
@@ -2180,26 +2209,6 @@ RSpec.describe Scheduling::Allocator do
       slice = vm.vm_host_slice
       expect(slice).not_to be_nil
       expect(slice.allowed_cpus_cgroup).to eq("10-13")
-    end
-  end
-
-  describe "#allocate_spdk_installation" do
-    it "fails if total weight is zero" do
-      si_1 = SpdkInstallation.new(allocation_weight: 0)
-      si_2 = SpdkInstallation.new(allocation_weight: 0)
-
-      expect { Al::StorageAllocation.allocate_spdk_installation([si_1, si_2]) }.to raise_error "Total weight of all eligible spdk_installations shouldn't be zero."
-    end
-
-    it "chooses the only one if one provided" do
-      si_1 = SpdkInstallation.new(allocation_weight: 100) { it.id = SpdkInstallation.generate_uuid }
-      expect(Al::StorageAllocation.allocate_spdk_installation([si_1])).to eq(si_1.id)
-    end
-
-    it "doesn't return the one with zero weight" do
-      si_1 = SpdkInstallation.new(allocation_weight: 0) { it.id = SpdkInstallation.generate_uuid }
-      si_2 = SpdkInstallation.new(allocation_weight: 100) { it.id = SpdkInstallation.generate_uuid }
-      expect(Al::StorageAllocation.allocate_spdk_installation([si_1, si_2])).to eq(si_2.id)
     end
   end
 

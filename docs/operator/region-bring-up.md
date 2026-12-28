@@ -31,7 +31,7 @@ pages (see [Monitoring and on-call](monitoring-and-on-call.md)).
 | A globally routable IPv6 prefix of /112 or larger | `prog/learn_network.rb` reads `ip -6 addr show scope global`, keeps addresses in `2000::/3` with a prefix length of 112 or less, and records the largest one as the host's `net6`. Virtual machines get addresses from it. More than one equally large prefix fails the setup. A host with no such address can be set up with `ipv6_disabled: true`, without IPv6 for its virtual machines |
 | Routed IPv4 subnets | Each virtual machine with a public address takes one from the subnets routed to its host. For a host with a provider API the control plane reads them from the API. For any other host it records only the host's own address, so pass the routed subnets as `ipv4_subnets:`. Virtual machines without a public address can [share the host's](#share-the-hosts-ipv4-address) for outbound connections |
 | Reachable addresses | After setup, `prog/check_ip_reachability.rb` tests that every address it will hand out is reachable and pages after five failed tries |
-| Outbound internet access | Hosts download Cloud Hypervisor, firmware, the storage backend, `node_exporter` and other tools from GitHub releases and distribution mirrors, and install packages with `apt`. See the files named under Source. Mirroring these is possible but nothing in the code supports a mirror setting; it would be a change to `rhizome/` |
+| Outbound internet access | Hosts download Cloud Hypervisor, firmware, the storage backend, `node_exporter`, the [kernel TLS guard](hardening.md#kernel-tls-guard-on-hosts) and other tools from GitHub releases and distribution mirrors, and install packages with `apt`. See the files named under Source. Mirroring these is possible but nothing in the code supports a mirror setting; it would be a change to `rhizome/` |
 | Inbound SSH from the control plane | `respirate` and `monitor` connect from wherever they run. See [Hardening](hardening.md#host-ssh-access) |
 
 Giving every host the same hardware makes capacity planning easier, but
@@ -278,7 +278,7 @@ Notes, each from the code:
 - Service virtual machines are created with an `ubuntu-noble` image
   (`prog/dns_zone/setup_dns_server_vm.rb`,
   `prog/victoria_metrics/victoria_metrics_server_nexus.rb`), except MinIO,
-  which needs `ubuntu-jammy` (`prog/minio/minio_server_nexus.rb`). Download
+  which needs `debian-13` (`prog/minio/minio_server_nexus.rb`). Download
   them to at least one host in the location first.
 - Service virtual machines get a public IPv4 address, so their hosts need
   routed IPv4 subnets. If yours have none, turn this off for the location
@@ -357,7 +357,7 @@ fine for virtual machines alone.
 - Shared IPv4 address: `prog/setup_nftables.rb`,
   `model/vm_host_port_forward.rb`, `rhizome/host/lib/shared_ipv4_setup.rb`
 - Host downloads: `rhizome/host/lib/vhost_block_backend.rb`,
-  `cloud_hypervisor.rb`, `spdk_setup.rb`, `csum_guard_setup.rb` and
+  `cloud_hypervisor.rb`, `csum_guard_setup.rb`, `ktls_guard_setup.rb` and
   `htcat_setup.rb` in `rhizome/host/lib/`, `node_exporter_setup.rb` in
   `rhizome/common/lib/`, and other files under `rhizome/` that name a
   download URL

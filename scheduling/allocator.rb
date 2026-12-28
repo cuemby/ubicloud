@@ -7,7 +7,7 @@ module Scheduling::Allocator
   class HostsBusy < RuntimeError
   end
 
-  def self.allocate(vm, storage_volumes, distinct_storage_devices: false, gpu_count: 0, gpu_device: nil, allocation_state_filter: ["accepting"], host_filter: [], host_exclusion_filter: [], location_filter: [], location_preference: [], server_model_preference: [], family_filter: [], data_center_exclusion_filter: [], os_filter: nil, vnuma: false)
+  def self.allocate(vm, storage_volumes, distinct_storage_devices: false, gpu_count: 0, gpu_device: nil, allocation_state_filter: ["accepting"], host_filter: [], host_exclusion_filter: [], location_filter: [], location_preference: [], server_model_preference: [], family_filter: [], data_center_exclusion_filter: [], os_filter: nil, vnuma: false, keep_ip4: false)
     requires_track_written = storage_volumes.any? { it["track_written"] }
     uses_machine_image = storage_volumes.any? { it["machine_image_version_id"] }
     uses_remote_storage_server = storage_volumes.any? { it["remote_storage_server_id"] }
@@ -16,6 +16,11 @@ module Scheduling::Allocator
       VhostBlockBackend::MIN_REMOTE_STORAGE_SERVER_VERSION
     elsif requires_track_written || uses_machine_image
       VhostBlockBackend::MIN_ARCHIVE_SUPPORT_VERSION
+    end
+
+    # An address only works on the host that it is routed to.
+    if keep_ip4 && host_filter != [vm.assigned_vm_address.address.routed_to_host_id]
+      fail "#{vm} assigned ip4 address is not routed to the forced host"
     end
 
     request = Request.new(
@@ -28,7 +33,7 @@ module Scheduling::Allocator
       distinct_storage_devices,
       gpu_count,
       gpu_device,
-      vm.ip4_enabled,
+      vm.ip4_enabled && !keep_ip4,
       family_filter.include?("premium") ? Config.allocator_target_premium_host_utilization : Config.allocator_target_host_utilization,
       vm.arch,
       allocation_state_filter,
@@ -69,7 +74,7 @@ module Scheduling::Allocator
     :distinct_storage_devices,
     :gpu_count,
     :gpu_device,
-    :ip4_enabled,
+    :needs_ip4_allocation,
     :target_host_utilization,
     :arch_filter,
     :allocation_state_filter,
@@ -127,9 +132,10 @@ module Scheduling::Allocator
       (Float(adjusted_vcpus) / threads_per_core).ceil
     end
 
-    def single_ubicloud_location?
+    def single_shared_ubicloud_location?
       return false unless location_filter.one?
-      Location[location_filter.first].provider == "ubicloud"
+      location = Location[location_filter.first]
+      location.provider == "ubicloud" && !location.dedicated
     end
 
     def needs_large_storage_device?
@@ -296,7 +302,7 @@ module Scheduling::Allocator
           ds
         end
 
-        if request.ip4_enabled
+        if request.needs_ip4_allocation
           apply_filter(:ipv4) { ds = ds.where(:ipv4_available) }
         end
         if request.gpu_count > 0
@@ -325,11 +331,8 @@ module Scheduling::Allocator
         if request.os_filter
           apply_filter(:os) { ds = ds.where(Sequel[:vm_host][:os_version] => request.os_filter) }
         end
-        if request.gpu_count == 0 && request.host_filter.empty? && (request.vnuma || !request.single_ubicloud_location?)
+        if request.gpu_count == 0 && request.host_filter.empty? && !request.single_shared_ubicloud_location?
           apply_filter(:non_gpu) { ds = ds.exclude { Sequel.function(:coalesce, num_gpus, 0) > 0 } }
-        end
-        if request.vnuma && request.gpu_count > 0
-          apply_filter(:vnuma) { ds = ds.where(Sequel[:vm_host][:project_id] => request.project_id) }
         end
 
         if request.minimum_vhost_block_backend_version
@@ -374,9 +377,11 @@ module Scheduling::Allocator
       end
     end
 
-    def self.update_vm(vm_host, vm)
-      ip4, address = vm_host.ip4_random_vm_network if vm.ip4_enabled
-      fail "no ip4 addresses left" if vm.ip4_enabled && !ip4
+    def self.update_vm(vm_host, vm, needs_ip4_allocation:)
+      if needs_ip4_allocation
+        ip4, address = vm_host.ip4_random_vm_network
+        fail "no ip4 addresses left" unless ip4
+      end
 
       update_args = {
         vm_host_id: vm_host.id,
@@ -412,7 +417,7 @@ module Scheduling::Allocator
     end
 
     def is_valid
-      @allocations.all? { it.is_valid }
+      (!@request.needs_ip4_allocation || @candidate_host[:ipv4_available]) && @allocations.all? { it.is_valid }
     end
 
     def allocate(vm)
@@ -441,6 +446,10 @@ module Scheduling::Allocator
         available_storage_gib: storage_devices.sum { it[:available_storage_gib] },
         total_storage_gib: storage_devices.sum { it[:total_storage_gib] },
         storage_devices: storage_devices.map { it.transform_keys(&:to_s) },
+        ipv4_available: !DB[:ipv4_address]
+          .where(cidr: vm_host.assigned_subnets_dataset.select(:cidr))
+          .exclude(vm_host.assigned_vm_addresses_dataset.where(ip: Sequel[:ipv4_address][:ip]).select(1).exists)
+          .empty?,
       )
 
       allocation = Allocation.new(candidate_host, @request)
@@ -450,7 +459,7 @@ module Scheduling::Allocator
     def update(vm)
       vm_host = @candidate_host[:vm_host] || VmHost[@candidate_host[:vm_host_id]]
       DB.transaction do
-        Allocation.update_vm(vm_host, vm)
+        Allocation.update_vm(vm_host, vm, needs_ip4_allocation: @request.needs_ip4_allocation)
         @vm_host_allocations.each { it.update(vm, vm_host) }
         @device_allocations.each { it.update(vm, vm_host) }
       end
@@ -881,19 +890,6 @@ module Scheduling::Allocator
       end
     end
 
-    def self.allocate_spdk_installation(spdk_installations)
-      total_weight = spdk_installations.sum(&:allocation_weight)
-      fail "Total weight of all eligible spdk_installations shouldn't be zero." if total_weight == 0
-
-      rand_point = rand(0..total_weight - 1)
-      weight_sum = 0
-      rand_choice = spdk_installations.each { |si|
-        weight_sum += si.allocation_weight
-        break si if weight_sum > rand_point
-      }
-      rand_choice.id
-    end
-
     def self.allocate_vhost_block_backend(backends, min_version: nil)
       if min_version
         backends.select! { |b| b.version_code >= min_version }
@@ -955,16 +951,10 @@ module Scheduling::Allocator
       params_by_disk_index = @request.storage_volumes.to_h
       vm.vm_storage_volumes.each do |volume|
         params = params_by_disk_index[volume.disk_index]
-        if vm_host.vhost_block_backends_dataset.exclude(allocation_weight: 0).empty?
-          spdk_installation_id = StorageAllocation.allocate_spdk_installation(vm_host.spdk_installations)
-          use_bdev_ubi = SpdkInstallation[spdk_installation_id].supports_bdev_ubi? && volume.boot
-        else
-          vhost_block_backend_id = StorageAllocation.allocate_vhost_block_backend(
-            vm_host.vhost_block_backends,
-            min_version: @request.minimum_vhost_block_backend_version,
-          )
-          use_bdev_ubi = false
-        end
+        vhost_block_backend_id = StorageAllocation.allocate_vhost_block_backend(
+          vm_host.vhost_block_backends,
+          min_version: @request.minimum_vhost_block_backend_version,
+        )
 
         boot_image_id = if volume.machine_image_version_id || volume.remote_storage_server_id
           nil
@@ -975,12 +965,10 @@ module Scheduling::Allocator
         end
 
         volume.update(
-          use_bdev_ubi:,
           boot_image_id:,
-          spdk_installation_id:,
           vhost_block_backend_id:,
           storage_device_id: @volume_to_device_map[volume.disk_index],
-          vring_workers: vhost_block_backend_id ? params["vring_workers"] : nil,
+          vring_workers: params["vring_workers"],
         )
       end
     end

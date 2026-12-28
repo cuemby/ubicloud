@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "open3"
+require "tmpdir"
 require_relative "../../model/spec_helper"
 
 RSpec.describe Prog::Vm::HostNexus do
@@ -351,12 +353,11 @@ RSpec.describe Prog::Vm::HostNexus do
   end
 
   describe "#setup_ssh_keys" do
-    it "generates a keypair if one is not set" do
+    it "generates a P-384 keypair if one is not set" do
       expect(Config).to receive(:hetzner_ssh_private_key).and_return(nil)
 
       expect { nx.setup_ssh_keys }.to hop("bootstrap_rhizome")
-      expect(sshable.reload.raw_private_key_1).to be_instance_of(String)
-      expect(sshable.raw_private_key_1.length).to eq 64
+      expect(sshable.reload.keys.first.public_key).to start_with("ecdsa-sha2-nistp384 ")
     end
 
     it "does not generate a keypair if one is already set" do
@@ -385,7 +386,7 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(Config).to receive(:operator_ssh_public_keys).and_return(nil)
       session = Net::SSH::Connection::Session.allocate
       expect(Net::SSH).to receive(:start).with(sshable.host, "root", hash_including(key_data: [root_key.private_key], passphrase: "secret")).and_yield(session)
-      expect(session).to receive(:_exec!).with("echo #{test_public_keys.gsub(" ", "\\ ")} > ~/.ssh/authorized_keys").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("", 0))
+      expect(session).to receive(:_exec!).with("echo #{test_public_keys.shellescape} > ~/.ssh/authorized_keys").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("", 0))
 
       expect { nx.setup_ssh_keys }.to hop("bootstrap_rhizome")
     end
@@ -402,7 +403,7 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(Config).to receive(:operator_ssh_public_keys).exactly(2).and_return("#{operational_key_1.public_key}\n#{operational_key_2.public_key}")
       session = Net::SSH::Connection::Session.allocate
       expect(Net::SSH).to receive(:start).and_yield(session)
-      expect(session).to receive(:_exec!).with("echo #{test_public_keys.gsub(" ", "\\ ").gsub("\n", "'\n'")} > ~/.ssh/authorized_keys").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("", 0))
+      expect(session).to receive(:_exec!).with("echo #{test_public_keys.shellescape} > ~/.ssh/authorized_keys").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("", 0))
 
       expect { nx.setup_ssh_keys }.to hop("bootstrap_rhizome")
     end
@@ -572,9 +573,9 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.wait_upgrade_ubiblk }.to hop("wait")
     end
 
-    it "donates its time while the setup is running" do
+    it "naps while the setup is running" do
       Strand.create(parent_id: st.id, prog: "Storage::SetupVhostBlockBackend", label: "start", lease: Time.now + 10)
-      expect { nx.wait_upgrade_ubiblk }.to nap(120)
+      expect { nx.wait_upgrade_ubiblk }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -600,6 +601,7 @@ RSpec.describe Prog::Vm::HostNexus do
         "LearnPci",
         "LearnStorage",
         "SetupCsumGuard",
+        "SetupKtlsGuard",
         "SetupLogLimits",
         "SetupNftables",
         "SetupNodeExporter",
@@ -609,6 +611,8 @@ RSpec.describe Prog::Vm::HostNexus do
       ])
       csum_guard = Strand.first(parent_id: st.id, prog: "SetupCsumGuard")
       expect(csum_guard.stack.first["enable"]).to be true
+      ktls_guard = Strand.first(parent_id: st.id, prog: "SetupKtlsGuard")
+      expect(ktls_guard.stack.first["enable"]).to be true
     end
 
     it "sets up the ndp proxy when the host needs ndp" do
@@ -682,9 +686,9 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.wait_prep }.to raise_error KeyError, "key not found: \"arch\""
     end
 
-    it "donates to children if they are not exited yet" do
+    it "naps if children are not exited yet" do
       Strand.create(parent_id: st.id, prog: "LearnCpu", label: "start", lease: Time.now + 10)
-      expect { nx.wait_prep }.to nap(120)
+      expect { nx.wait_prep }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -717,9 +721,9 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.wait_storage_backend }.to hop("download_boot_images")
     end
 
-    it "donates its time while the backend is being set up" do
+    it "naps while the backend is being set up" do
       Strand.create(parent_id: st.id, prog: "Storage::SetupVhostBlockBackend", label: "start", lease: Time.now + 10)
-      expect { nx.wait_storage_backend }.to nap(120)
+      expect { nx.wait_storage_backend }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -737,9 +741,9 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.wait_download_boot_images }.to hop("patch")
     end
 
-    it "donates its time if child strands are still running" do
+    it "naps if child strands are still running" do
       Strand.create(parent_id: st.id, prog: "DownloadBootImage", label: "start", lease: Time.now + 10)
-      expect { nx.wait_download_boot_images }.to nap(120)
+      expect { nx.wait_download_boot_images }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -851,6 +855,19 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.wait }.to hop("prep_hardware_reset")
     end
 
+    it "hops to prep_reinstall_os when requested" do
+      refresh_frame(nx, new_values: {"install_os" => true})
+      nx.incr_reinstall_os
+      expect { nx.wait }.to hop("prep_reinstall_os")
+      expect(vm_host.reinstall_os_set?(cached: false)).to be false
+    end
+
+    it "fails without install_os when reinstall_os is set" do
+      nx.incr_reinstall_os
+      expect { nx.wait }.to raise_error(RuntimeError, "BUG: reinstall_os is set but install_os is not")
+      expect(vm_host.reinstall_os_set?(cached: false)).to be true
+    end
+
     it "hops to configure_metrics when needed" do
       nx.incr_configure_metrics
       expect { nx.wait }.to hop("configure_metrics")
@@ -890,6 +907,34 @@ RSpec.describe Prog::Vm::HostNexus do
       nx.incr_enable_csum_guard
       nx.incr_disable_csum_guard
       expect { nx.wait }.to hop("enable_csum_guard")
+    end
+
+    it "decrements enable_ktls_guard and pushes the setup program to install the guard" do
+      st.update(label: "wait")
+      nx.incr_enable_ktls_guard
+      expect { nx.wait }.to hop("start", "SetupKtlsGuard") { |hop|
+        expect(hop.strand_update_args[:stack].first).to include("enable" => true, "link" => ["Vm::HostNexus", "wait"])
+      }
+      expect(vm_host.enable_ktls_guard_set?).to be false
+    end
+
+    it "decrements disable_ktls_guard and pushes the setup program to uninstall the guard" do
+      st.update(label: "wait")
+      nx.incr_disable_ktls_guard
+      expect { nx.wait }.to hop("start", "SetupKtlsGuard") { |hop|
+        expect(hop.strand_update_args[:stack].first).to include("enable" => false, "link" => ["Vm::HostNexus", "wait"])
+      }
+      expect(vm_host.disable_ktls_guard_set?).to be false
+    end
+
+    it "enables the kTLS guard before disabling it when both are set" do
+      nx.incr_enable_ktls_guard
+      nx.incr_disable_ktls_guard
+      expect { nx.wait }.to hop("start", "SetupKtlsGuard") { |hop|
+        expect(hop.strand_update_args[:stack].first).to include("enable" => true)
+      }
+      expect(vm_host.enable_ktls_guard_set?).to be false
+      expect(vm_host.disable_ktls_guard_set?).to be true
     end
 
     it "hops to enable_veth_gro when needed" do
@@ -999,6 +1044,13 @@ RSpec.describe Prog::Vm::HostNexus do
     it "hops to prep_hardware_reset when needed" do
       nx.incr_hardware_reset
       expect { nx.unavailable }.to hop("prep_hardware_reset")
+    end
+
+    it "hops to prep_reinstall_os when requested" do
+      refresh_frame(nx, new_values: {"install_os" => true, "deadline_notified" => true})
+      nx.incr_reinstall_os
+      expect { nx.unavailable }.to hop("prep_reinstall_os")
+      expect(nx.strand.stack.first).not_to have_key("deadline_notified")
     end
 
     it "registers a short deadline if host is unavailable" do
@@ -1189,17 +1241,7 @@ RSpec.describe Prog::Vm::HostNexus do
       expect { nx.reboot }.to nap(30)
     end
 
-    it "reboot updates last_boot_id and hops to verify_spdk when spdk is installed" do
-      expect(sshable).to receive(:available?).and_return(true)
-      vm_host.update(last_boot_id: "xyz")
-      expect(sshable).to receive(:_cmd).with("sudo host/bin/reboot-host xyz").and_return "pqr\n"
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100)
-
-      expect { nx.reboot }.to hop("verify_spdk")
-      expect(vm_host.reload.last_boot_id).to eq("pqr")
-    end
-
-    it "reboot updates last_boot_id and hops to verify_hugepages when spdk is not installed" do
+    it "reboot updates last_boot_id and hops to verify_hugepages" do
       refresh_frame(nx, new_values: {"hardware_reset_after_reboot" => true})
       expect(sshable).to receive(:available?).and_return(true)
       vm_host.update(last_boot_id: "xyz")
@@ -1229,14 +1271,6 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(vm.start_after_host_reboot_set?(cached: false)).to be true
     end
 
-    it "verify_spdk hops to verify_hugepages if spdk started" do
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1.0", allocation_weight: 100)
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v3.0", allocation_weight: 100)
-      expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-spdk verify v1.0")
-      expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-spdk verify v3.0")
-      expect { nx.verify_spdk }.to hop("verify_hugepages")
-    end
-
     it "start_slices starts slices" do
       slice1 = create_vm_host_slice(vm_host_id: vm_host.id, name: "standard1")
       slice2 = create_vm_host_slice(vm_host_id: vm_host.id, name: "standard2")
@@ -1256,6 +1290,14 @@ RSpec.describe Prog::Vm::HostNexus do
       expect(vm_host.reload.allocation_state).to eq("accepting")
       expect(vm_host.enable_packet_loss_probe_set?).to be true
       expect(vm.start_after_host_reboot_set?).to be true
+      expect(nx.strand.stack.first.keys).not_to include("install_os", "default_boot_images", "vhost_block_backend_version")
+    end
+
+    it "start_vms drops the setup keys and hops to configure_metrics if accepting" do
+      vm_host.update(allocation_state: "accepting")
+      refresh_frame(nx, new_values: {"install_os" => true, "default_boot_images" => ["ubuntu-jammy"], "vhost_block_backend_version" => "v0.7.0"})
+      expect { nx.start_vms }.to hop("configure_metrics")
+      expect(vm_host.reload.allocation_state).to eq("accepting")
       expect(nx.strand.stack.first.keys).not_to include("install_os", "default_boot_images", "vhost_block_backend_version")
     end
 
@@ -1345,6 +1387,107 @@ RSpec.describe Prog::Vm::HostNexus do
     end
   end
 
+  describe "#prep_reinstall_os" do
+    it "drains and naps while a VM row remains" do
+      vm_host.update(allocation_state: "accepting")
+      create_vm(vm_host_id: vm_host.id, display_state: "deleting")
+      StorageDevice.create(vm_host_id: vm_host.id, name: "DEFAULT", total_storage_gib: 100, available_storage_gib: 100, unix_device_list: ["wwn-random-id1"])
+
+      expect { nx.prep_reinstall_os }.to nap(30)
+      expect(vm_host.reload.allocation_state).to eq("draining")
+      expect(vm_host.storage_devices_dataset.count).to eq(1)
+      expect(nx.strand.stack.first["deadline_target"]).to eq("create_addresses")
+    end
+
+    it "naps while a slice remains" do
+      create_vm_host_slice(vm_host_id: vm_host.id)
+
+      expect { nx.prep_reinstall_os }.to nap(30)
+    end
+
+    it "destroys the host's learned records, marks it unprepared, and prepares the frame" do
+      vm_host.update(allocation_state: "draining", arch: "x64", packet_loss_probe_peer_ids: Sequel.pg_array([vm_host.id], :uuid))
+      StorageDevice.create(vm_host_id: vm_host.id, name: "DEFAULT", total_storage_gib: 100, available_storage_gib: 100, unix_device_list: ["wwn-random-id1"])
+      create_vhost_block_backend(vm_host_id: vm_host.id)
+      VmHostCpu.create(vm_host_id: vm_host.id, cpu_number: 0, io: true)
+      BootImage.create(vm_host_id: vm_host.id, name: "ubuntu-jammy", version: "20240319", activated_at: nil, size_gib: 0)
+      BootImage.create(vm_host_id: vm_host.id, name: "ubuntu-jammy", version: "20250508", activated_at: Time.now, size_gib: 0)
+      BootImage.create(vm_host_id: vm_host.id, name: "ubuntu-noble", version: "20250502.1", activated_at: nil, size_gib: 0)
+      BootImage.create(vm_host_id: vm_host.id, name: "retired-image", version: "1", activated_at: Time.now, size_gib: 0)
+      refresh_frame(nx, new_values: {"install_os" => "Debian-1305-trixie-amd64-base.tar.zst"})
+
+      expect { nx.prep_reinstall_os }.to hop("reinstall_os")
+
+      expect(vm_host.vhost_block_backends_dataset.empty?).to be true
+      expect(vm_host.boot_images_dataset.empty?).to be true
+      expect(vm_host.storage_devices_dataset.empty?).to be true
+      expect(vm_host.cpus_dataset.empty?).to be true
+      expect(DeletedRecord.where(model_name: "StorageDevice").count).to eq(1)
+      expect(vm_host.reload.allocation_state).to eq("unprepared")
+      expect(vm_host.packet_loss_probe_peer_ids).to be_nil
+      expect(nx.strand.stack.first).to include(
+        "install_os" => "Debian-1305-trixie-amd64-base.tar.zst",
+        "default_boot_images" => ["ubuntu-jammy", "ubuntu-noble"],
+        "vhost_block_backend_version" => Config.vhost_block_backend_version,
+        "deadline_target" => "create_addresses",
+      )
+    end
+  end
+
+  describe "#reinstall_os" do
+    let(:st) { assemble_hetzner_host }
+
+    def encrypted_root_key
+      Dir.mktmpdir do |d|
+        key_path = File.join(d, "key")
+        _, stderr, status = Open3.capture3("ssh-keygen", "-q", "-t", "ed25519", "-N", "secret", "-f", key_path)
+        raise "ssh-keygen failed: #{stderr}" unless status.success?
+
+        [File.read(key_path), File.read("#{key_path}.pub")]
+      end
+    end
+
+    it "enables rescue with the root key and hops to reset_for_reinstall" do
+      root_key = SshKey.new(Ed25519::SigningKey.generate)
+      fingerprint = OpenSSL::Digest::MD5.hexdigest(Base64.decode64(root_key.public_key.split(" ")[1])).scan(/../).join(":")
+      rescue_stub = stub_request(:post, "https://robot-ws.your-server.de/boot/1/rescue").with(body: URI.encode_www_form(os: "linux", authorized_key: fingerprint)).to_return(status: 200, body: "{}")
+      expect(Config).to receive(:hetzner_ssh_private_key).once.and_return(root_key.private_key)
+
+      expect { nx.reinstall_os }.to hop("reset_for_reinstall")
+      expect(rescue_stub).to have_been_requested.once
+    end
+
+    it "enables rescue with a passphrase-protected root key and hops to reset_for_reinstall" do
+      private_key, public_key = encrypted_root_key
+      fingerprint = OpenSSL::Digest::MD5.hexdigest(Base64.decode64(public_key.split(" ")[1])).scan(/../).join(":")
+      rescue_stub = stub_request(:post, "https://robot-ws.your-server.de/boot/1/rescue").with(body: URI.encode_www_form(os: "linux", authorized_key: fingerprint)).to_return(status: 200, body: "{}")
+      expect(Config).to receive(:hetzner_ssh_private_key).once.and_return(private_key)
+      expect(Config).to receive(:hetzner_ssh_private_key_passphrase).once.and_return("secret")
+
+      expect { nx.reinstall_os }.to hop("reset_for_reinstall")
+      expect(rescue_stub).to have_been_requested.once
+    end
+
+    it "raises when the root key passphrase is missing" do
+      private_key, = encrypted_root_key
+      expect(Config).to receive(:hetzner_ssh_private_key).once.and_return(private_key)
+      expect(Config).to receive(:hetzner_ssh_private_key_passphrase).once.and_return(nil)
+
+      expect { nx.reinstall_os }.to raise_error(Net::SSH::Authentication::ED25519::OpenSSHPrivateKeyLoader::DecryptError, "Passphrase required for encrypted private key")
+    end
+  end
+
+  describe "#reset_for_reinstall" do
+    let(:st) { assemble_hetzner_host }
+
+    it "resets the host and hops to start" do
+      reset_stub = stub_request(:post, "https://robot-ws.your-server.de/reset/1").with(body: "type=hw").to_return(status: 200, body: "{}")
+
+      expect { nx.reset_for_reinstall }.to hop("start")
+      expect(reset_stub).to have_been_requested.once
+    end
+  end
+
   describe "#verify_hugepages" do
     it "fails if hugepagesize!=1G" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo").and_return("Hugepagesize: 2048 kB\n")
@@ -1376,54 +1519,49 @@ RSpec.describe Prog::Vm::HostNexus do
 
     it "fails if not enough hugepages for VMs" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo")
-        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 5\nHugePages_Free: 2\nMemAvailable: 4194304 kB")
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100, hugepages: 4)
+        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 2\nHugePages_Free: 2\nMemAvailable: 4194304 kB")
       create_vm(vm_host_id: vm_host.id, name: "vm1", memory_gib: 1)
       create_vm(vm_host_id: vm_host.id, name: "vm2", memory_gib: 2)
       expect { nx.verify_hugepages }.to raise_error RuntimeError, "Not enough hugepages for VMs"
     end
 
-    it "fails if used hugepages exceed spdk hugepages" do
+    it "fails if hugepages are already in use" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo")
         .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 5\nMemAvailable: 4194304 kB")
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100, hugepages: 4)
-      expect { nx.verify_hugepages }.to raise_error RuntimeError, "Used hugepages exceed SPDK hugepages"
+      expect { nx.verify_hugepages }.to raise_error RuntimeError, "Hugepages are already in use"
     end
 
     it "calculates used memory for slices and hops" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo")
-        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 8\nMemAvailable: 4194304 kB")
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100, hugepages: 4)
+        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 10\nMemAvailable: 4194304 kB")
       vm_host.update(accepts_slices: true)
       create_vm_host_slice(vm_host_id: vm_host.id, name: "standard1", total_memory_gib: 2)
       create_vm_host_slice(vm_host_id: vm_host.id, name: "standard2", total_memory_gib: 3)
       expect { nx.verify_hugepages }.to hop("start_slices")
       expect(vm_host.reload.total_hugepages_1g).to eq(10)
-      expect(vm_host.used_hugepages_1g).to eq(9)
+      expect(vm_host.used_hugepages_1g).to eq(5)
     end
 
     it "updates vm_host with hugepage stats and hops" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo")
-        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 8\nMemAvailable: 4194304 kB")
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100, hugepages: 4)
+        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 10\nMemAvailable: 4194304 kB")
       create_vm(vm_host_id: vm_host.id, name: "vm1", memory_gib: 1)
       create_vm(vm_host_id: vm_host.id, name: "vm2", memory_gib: 2)
       expect { nx.verify_hugepages }.to hop("start_slices")
       expect(vm_host.reload.total_hugepages_1g).to eq(10)
-      expect(vm_host.used_hugepages_1g).to eq(7)
+      expect(vm_host.used_hugepages_1g).to eq(3)
     end
 
     it "does not count VMs being destroyed, so a destroy racing host reboot cannot leak hugepages" do
       expect(sshable).to receive(:_cmd).with("cat /proc/meminfo")
-        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 8\nMemAvailable: 4194304 kB")
-      SpdkInstallation.create(vm_host_id: vm_host.id, version: "v1", allocation_weight: 100, hugepages: 4)
+        .and_return("Hugepagesize: 1048576 kB\nHugePages_Total: 10\nHugePages_Free: 10\nMemAvailable: 4194304 kB")
       create_vm(vm_host_id: vm_host.id, name: "vm1", memory_gib: 1)
       # vm2 is mid-destroy: it already subtracted its 2G from the host in its own
       # transaction, but its row survives until final_clean_up. Re-counting it here
       # would clobber that decrement and leak 2G of hugepage accounting.
       create_vm(vm_host_id: vm_host.id, name: "vm2", memory_gib: 2, display_state: "deleting")
       expect { nx.verify_hugepages }.to hop("start_slices")
-      expect(vm_host.reload.used_hugepages_1g).to eq(5)
+      expect(vm_host.reload.used_hugepages_1g).to eq(1)
     end
   end
 

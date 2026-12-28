@@ -12,16 +12,17 @@ this set ends with the source files its claims come from.
 
 ## What runs
 
-The control plane is one Ruby application, started as three kinds of
+The control plane is one Ruby application, started as four kinds of
 process from the same code. `Procfile` lists them:
 
 | Process | Command | What it does |
 | --- | --- | --- |
 | `web` | `bundle exec puma -C puma_config.rb` | The console, the API, the admin site and the `/runtime` endpoint that GitHub Actions runner virtual machines call. Listens on `0.0.0.0:$PORT` (default 3000), 15 threads per Puma worker, plain HTTP |
 | `respirate` | `bin/restarter bin/respirate` | Runs the strands: every provisioning, reconfiguration and cleanup step of every resource. Nothing is created, changed or deleted in your cloud while it is down |
+| `aws-instance-terminator` | `bin/aws-instance-terminator` | Terminates AWS instances of deleted virtual machines, in batches. Only useful with AWS locations; `respirate` does this work if the process isn't running, up to 30 seconds later |
 | `monitor` | `bin/monitor` | Checks the health of hosts, virtual machines, PostgreSQL servers and other resources over SSH, raises pages, and exports metrics |
 
-The three share one PostgreSQL database and no other state. There is no
+They share one PostgreSQL database and no other state. There is no
 queue, cache or file store to run beside them. Hosts, virtual machines
 and the service virtual machines of a region are reached over SSH from
 `respirate` and `monitor`, so those two processes need network access to
@@ -29,7 +30,7 @@ them; see [Hardening](hardening.md#network-exposure).
 
 The `Dockerfile` builds an Alpine image that runs as the unprivileged
 user `ubicloud`, sets `RACK_ENV=production` and `PORT=3000`, and starts
-`foreman start`, which runs all three processes from the `Procfile` in
+`foreman start`, which runs all of them from the `Procfile` in
 one container. That is the layout the demo setup uses and is enough to
 start with. To scale the processes separately, run the same image with a
 different command per process:
@@ -38,9 +39,10 @@ different command per process:
 bundle exec puma -C puma_config.rb      # web
 bin/respirate                           # respirate; add a number to partition
 bin/monitor                             # monitor; add a number to partition
+bin/aws-instance-terminator             # only with AWS locations; run one
 ```
 
-Three things to know about each process:
+Things to know about the main processes:
 
 - **Web.** Puma runs in cluster mode only when `WEB_CONCURRENCY` is set,
   and production should set it: the connection and API metric reporters

@@ -54,10 +54,6 @@ class MinioServer < Sequel::Model
     "https://#{Util.url_host(public_address)}:9000"
   end
 
-  def endpoint
-    cluster.dns_zone ? "#{hostname}:9000" : "#{Util.url_host(public_address)}:9000"
-  end
-
   def init_health_monitor_session
     socket_path = File.join(Dir.pwd, "var", "health_monitor_sockets", "ms_#{public_address}")
     FileUtils.rm_rf(socket_path)
@@ -94,7 +90,7 @@ class MinioServer < Sequel::Model
     if cluster.server_count == 1
       server_data.first
     else
-      server_data.find { it["endpoint"] == endpoint }
+      server_data.find { it["endpoint"] == "#{hostname}:9000" }
     end
   end
 

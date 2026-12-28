@@ -930,6 +930,14 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       expect { nx.start }.to hop("wait_allocation_slot")
     end
 
+    it "hops to wait_concurrency_limit if the runner would put a hard limited project over its quota" do
+      project.set_ff_hard_runner_concurrency_limit(true)
+      project.add_quota(quota_id: ProjectQuota.default_quotas["GithubRunnerVCpu"]["id"], value: 6)
+      described_class.assemble(installation, repository_name: "test-repo", label: "ubicloud-standard-4").update(label: "wait")
+
+      expect { nx.start }.to hop("wait_concurrency_limit")
+    end
+
     it "hops to apply_custom_label_quota if there is capacity and the label is a custom label" do
       GithubCustomLabel.create(installation_id: installation.id, name: "custom-label-1", alias_for: "ubicloud-standard-4", concurrent_runner_count_limit: 10, allocated_runner_count: 0)
       expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(true)
@@ -1001,7 +1009,8 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     context "when standard runner" do
       it "waits if standard utilization is high" do
         expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(false)
-        expect { nx.wait_concurrency_limit }.to nap.and change { admissions("high_utilization") }.by(1)
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60).and change { admissions("high_utilization") }.by(1)
       end
 
       it "allocates without spilling over if standard utilization is below 90" do
@@ -1017,22 +1026,35 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(false)
         VmHost[arch: "x64", family: "standard"].update(used_cores: 8)
         project.update(reputation: "limited")
-        expect { nx.wait_concurrency_limit }.to nap.and change { admissions("limited_reputation") }.by(1)
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60).and change { admissions("limited_reputation") }.by(1)
       end
 
       it "waits if the project has a hard concurrency limit" do
-        expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(false)
+        project.add_quota(quota_id: ProjectQuota.default_quotas["GithubRunnerVCpu"]["id"], value: 2)
         VmHost[arch: "x64", family: "standard"].update(used_cores: 8)
         project.set_ff_hard_runner_concurrency_limit(true)
-        expect { nx.wait_concurrency_limit }.to nap.and change { admissions("hard_concurrency_limit") }.by(1)
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60).and change { admissions("hard_concurrency_limit") }.by(1)
       end
 
-      it "waits if utilization is high and spill over enabled but not waited enough" do
+      it "waits until the spill threshold if utilization is high and spill over enabled but not waited enough" do
         expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(false)
         project.set_ff_spill_to_alien_runners(true)
+        runner.update(created_at: now - 9.5)
 
-        expect { nx.wait_concurrency_limit }.to nap
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(21).and change { admissions("high_utilization") }.by(1)
         expect(runner.spill_over_set?).to be(false)
+      end
+
+      it "does not wait longer than usual if the spill threshold is far away" do
+        expect(project).to receive(:quota_available?).with("GithubRunnerVCpu", 0).and_return(false)
+        expect(Config).to receive(:github_runner_aws_spill_threshold_seconds).and_return(300)
+        project.set_ff_spill_to_alien_runners(true)
+
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60)
       end
 
       it "waits if utilization is high, spill over enabled, and waited enough but spill vcpus limit exceeded" do
@@ -1043,7 +1065,8 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         expect(Config).to receive(:github_runner_aws_spill_vcpu_capacity).and_return(10)
         create_aws_vm(vcpus: 16)
 
-        expect { nx.wait_concurrency_limit }.to nap.and change { admissions("spill_capacity_exceeded") }.by(1)
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60).and change { admissions("spill_capacity_exceeded") }.by(1)
         expect(runner.spill_over_set?).to be(false)
       end
 
@@ -1077,7 +1100,8 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         project.set_ff_spill_to_alien_runners(true)
         runner.update(created_at: now - 40)
 
-        expect { nx.wait_concurrency_limit }.to nap
+        expect(nx).to receive(:rand).with(30..90).and_return(60)
+        expect { nx.wait_concurrency_limit }.to nap(60)
         expect(runner.spill_over_set?).to be(false)
       end
 
@@ -1327,8 +1351,8 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     it "naps for a fixed interval regardless of waiting time" do
       runner.update(created_at: now - 3600)
       4.times { create_vm(location_id: Location::GITHUB_RUNNERS_ID, name: "queued-vm-#{it}") }
-      expect(nx).to receive(:rand).with(10..20).and_return(15)
-      expect { nx.wait_allocation_slot }.to nap(15)
+      expect(nx).to receive(:rand).with(20..40).and_return(30)
+      expect { nx.wait_allocation_slot }.to nap(30)
     end
   end
 
@@ -1449,6 +1473,13 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         aws_runner = GithubRunner.create(installation_id: installation.id, vm_id: aws_vm.id, location_id: location.id, repository_name: "test-repo", label: "ubicloud-standard-30")
         Strand.create_with_id(aws_runner, prog: "Github::GithubRunnerNexus", label: "wait")
 
+        expect { nx.wait_vm }.to nap(10)
+        expect(runner.spill_over_set?).to be(false)
+      end
+
+      it "does not spill over if the runner would put a hard limited project over its alien quota" do
+        project.set_ff_hard_runner_concurrency_limit(true)
+        project.add_quota(quota_id: ProjectQuota.default_quotas["GithubRunnerVCpuAws"]["id"], value: 8)
         expect { nx.wait_vm }.to nap(10)
         expect(runner.spill_over_set?).to be(false)
       end
@@ -1873,7 +1904,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     end
 
     it "destroys the runner if the generate request fails due to 'Octokit::NotFound'" do
-      expect(client).to receive(:post).with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s)).and_raise(Octokit::NotFound)
+      expect(client).to receive(:post).with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s)).and_raise(Octokit::NotFound.new({status: 404}))
       expect(Clog).to receive(:emit).with("Repository not found", {repository_not_found: {installation_ubid: runner.installation.ubid, label: runner.label, repository_name: runner.repository_name}}).and_call_original
       expect { nx.register_runner }.to nap(0)
       expect(runner.destroy_set?).to be(true)
@@ -1894,6 +1925,55 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       expect { nx.register_runner }.to nap(0)
         .and change { Page.active.count }.by(1)
       expect(runner.destroy_set?).to be(true)
+    end
+
+    it "handles rate limits during the already-exists runners lookup" do
+      expect(client).to receive(:post)
+        .with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s, labels: [runner.actual_label]))
+        .and_raise(Octokit::Conflict.new({body: "409 - Already exists - A runner with the name *** already exists."}))
+      expect(client).to receive(:paginate).and_raise(Octokit::TooManyRequests.new({body: "API rate limit exceeded"}))
+      expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 0, limit: 5000, resets_at: now + 300))
+      expect { nx.register_runner }.to nap(300)
+      expect(Page.from_tag_parts("GithubRateLimitExceeded", installation.ubid)).not_to be_nil
+    end
+
+    it "handles rate limits when deleting an already existing runner" do
+      expect(client).to receive(:post)
+        .with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s, labels: [runner.actual_label]))
+        .and_raise(Octokit::Conflict.new({body: "409 - Already exists - A runner with the name *** already exists."}))
+      expect(client).to receive(:paginate)
+        .and_yield({runners: [{name: runner.ubid.to_s, id: 123}]}, instance_double(Sawyer::Response, data: {runners: []}))
+        .and_return({runners: [{name: runner.ubid.to_s, id: 123}]})
+      expect(vm.sshable).to receive(:_cmd).with(described_class::RUNNER_SCRIPT_SUBSTATE_COMMAND).and_return("dead")
+      expect(client).to receive(:delete).with("/repos/#{runner.repository_name}/actions/runners/123").and_raise(Octokit::TooManyRequests.new({body: "API rate limit exceeded"}))
+      expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 0, limit: 5000, resets_at: now + 300))
+      expect { nx.register_runner }.to nap(300)
+      expect(Page.from_tag_parts("GithubRateLimitExceeded", installation.ubid)).not_to be_nil
+    end
+  end
+
+  describe "#generate_jit_config" do
+    it "handles rate limits during the already-exists runners lookup" do
+      expect(client).to receive(:post)
+        .with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s, labels: [runner.actual_label]))
+        .and_raise(Octokit::Conflict.new({body: "409 - Already exists - A runner with the name *** already exists."}))
+      expect(client).to receive(:paginate).and_raise(Octokit::TooManyRequests.new({body: "API rate limit exceeded"}))
+      expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 0, limit: 5000, resets_at: now + 300))
+      expect { nx.generate_jit_config }.to nap(300)
+      expect(Page.from_tag_parts("GithubRateLimitExceeded", installation.ubid)).not_to be_nil
+    end
+
+    it "handles rate limits when deleting an already existing runner" do
+      expect(client).to receive(:post)
+        .with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s, labels: [runner.actual_label]))
+        .and_raise(Octokit::Conflict.new({body: "409 - Already exists - A runner with the name *** already exists."}))
+      expect(client).to receive(:paginate)
+        .and_yield({runners: [{name: runner.ubid.to_s, id: 123}]}, instance_double(Sawyer::Response, data: {runners: []}))
+        .and_return({runners: [{name: runner.ubid.to_s, id: 123}]})
+      expect(client).to receive(:delete).with("/repos/#{runner.repository_name}/actions/runners/123").and_raise(Octokit::TooManyRequests.new({body: "API rate limit exceeded"}))
+      expect(client).to receive(:rate_limit).and_return(instance_double(Octokit::RateLimit, remaining: 0, limit: 5000, resets_at: now + 300))
+      expect { nx.generate_jit_config }.to nap(300)
+      expect(Page.from_tag_parts("GithubRateLimitExceeded", installation.ubid)).not_to be_nil
     end
   end
 
@@ -1945,7 +2025,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     it "tolerates an already removed runner while regenerating the jit config" do
       runner.update(encoded_jit_config: "OLD$", allocated_at: now - 20 * 60)
       vm.update(allocated_at: now - 20 * 60)
-      expect(client).to receive(:delete).with("/repos/#{runner.repository_name}/actions/runners/123").and_raise(Octokit::NotFound)
+      expect(client).to receive(:delete).with("/repos/#{runner.repository_name}/actions/runners/123").and_raise(Octokit::NotFound.new({status: 404}))
       expect(client).to receive(:post).with(/.*generate-jitconfig/, hash_including(name: runner.ubid.to_s, labels: [runner.actual_label])).and_return({runner: {id: 456}, encoded_jit_config: "NEW$"})
       expect(vm.sshable).to receive(:_cmd).with(<<~COMMAND, stdin: "NEW$", log: :on_error)
         sudo -u runner tee /home/runner/actions-runner/.jit_token > /dev/null
@@ -2108,6 +2188,38 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       expect(runner.destroy_set?).to be(true)
     end
 
+    def secondary_rate_limit_error(status: 429, headers: {}, body: "<!DOCTYPE html><html><body>Too many requests</body></html>")
+      Octokit::Error.from_response({method: :post, url: "https://api.github.com/repos/test-repo/actions/runners/generate-jitconfig", status:, response_headers: Faraday::Utils::Headers.new(headers), body:})
+    end
+
+    it "naps and extends the deadline without a page if the secondary rate limit is exceeded" do
+      expect(client).not_to receive(:rate_limit)
+      expect(nx).to receive(:rand).with(30).and_return(7)
+      refresh_frame(nx, new_values: {"deadline_target" => "wait", "deadline_at" => (now + 60).to_s})
+      expect { nx.rescue_common_github_api_errors { raise secondary_rate_limit_error } }.to nap(67)
+        .and not_change { Page.count }
+      expect(Time.new(nx.frame["deadline_at"])).to eq(now + 10 * 60)
+      expect(runner.destroy_set?).to be(false)
+    end
+
+    it "honors the retry-after header if the secondary rate limit is exceeded while destroying" do
+      expect(client).not_to receive(:rate_limit)
+      expect(nx).to receive(:rand).with(30).and_return(7)
+      nx.incr_destroying
+      refresh_frame(nx, new_values: {"deadline_target" => nil, "deadline_at" => (now + 60).to_s})
+      error = secondary_rate_limit_error(status: 403, headers: {"Retry-After" => "120"}, body: "You have exceeded a secondary rate limit")
+      expect { nx.rescue_common_github_api_errors { raise error } }.to nap(127)
+        .and not_change { Page.count }
+      expect(Time.new(nx.frame["deadline_at"])).to eq(now + 15 * 60)
+      expect(runner.skip_deregistration_set?).to be(false)
+    end
+
+    it "stops extending the deadline if the secondary rate limit lasts more than an hour" do
+      refresh_frame(nx, new_values: {"deadline_target" => "wait", "deadline_at" => (now + 60).to_s, "deadline_start" => (now - 58 * 60).to_s})
+      expect { nx.rescue_common_github_api_errors { raise secondary_rate_limit_error } }.to nap
+      expect(Time.new(nx.frame["deadline_at"])).to eq(now + 2 * 60)
+    end
+
     it "re-raises unexpected Octokit errors" do
       expect { nx.rescue_common_github_api_errors { raise Octokit::Error.new({body: "Unexpected error"}) } }.to raise_error Octokit::Error
     end
@@ -2142,7 +2254,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
 
     it "destroys runner if it does not pick a job in five minutes and already deleted" do
       runner.update(ready_at: now - 6 * 60, job_id: nil)
-      expect(client).to receive(:get).and_raise(Octokit::NotFound)
+      expect(client).to receive(:get).and_raise(Octokit::NotFound.new({status: 404}))
       expect(vm.sshable).to receive(:_cmd).with(described_class::RUNNER_SCRIPT_SUBSTATE_COMMAND).and_return("running")
       expect(nx).to receive(:register_deadline).twice
       expect(Clog).to receive(:emit).with("The runner did not pick a job", instance_of(GithubRunner)).and_call_original
@@ -2391,6 +2503,14 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
 
       nx.collect_final_telemetry
     end
+
+    it "doesn't fail if it failed due to Net::SSH::AuthenticationFailed" do
+      runner.update(conclusion: "success")
+      expect(vm.sshable).to receive(:_cmd).and_raise Net::SSH::AuthenticationFailed.new("runneradmin")
+      expect(Clog).to receive(:emit).with("Failed to collect final telemetry", instance_of(GithubRunner)).and_call_original
+
+      nx.collect_final_telemetry
+    end
   end
 
   describe "#destroy" do
@@ -2411,7 +2531,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     it "destroys resources and hops if runner deregistered" do
       vm.update(allocated_at: Time.now)
       expect(nx).to receive(:decr_destroy)
-      expect(client).to receive(:get).and_raise(Octokit::NotFound)
+      expect(client).to receive(:get).and_raise(Octokit::NotFound.new({status: 404}))
       expect(client).not_to receive(:delete)
       expect(nx).to receive(:collect_final_telemetry)
       ps = Prog::Vnet::SubnetNexus.assemble(vm.project_id, allow_only_ssh: true).subject
@@ -2478,7 +2598,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
     it "does not collect telemetry if the vm not allocated" do
       vm.update(vm_host_id: nil)
       expect(nx).to receive(:decr_destroy)
-      expect(client).to receive(:get).and_raise(Octokit::NotFound)
+      expect(client).to receive(:get).and_raise(Octokit::NotFound.new({status: 404}))
       expect(nx).not_to receive(:collect_final_telemetry)
       expect(vm).to receive(:incr_destroy)
 
@@ -2489,7 +2609,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       runner.update(vm_id: nil, location_id: nil)
       expect(nx).to receive(:vm).and_return(nil).at_least(:once)
       expect(nx).to receive(:decr_destroy)
-      expect(client).to receive(:get).and_raise(Octokit::NotFound)
+      expect(client).to receive(:get).and_raise(Octokit::NotFound.new({status: 404}))
       expect(client).not_to receive(:delete)
 
       expect { nx.destroy }.to hop("wait_vm_destroy")
@@ -2520,18 +2640,14 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
   end
 
   describe "#wait_vm_destroy" do
-    it "naps if vm not destroyed yet" do
+    it "extends the deadline and naps if vm not destroyed yet" do
+      refresh_frame(nx, new_values: {"deadline_target" => nil, "deadline_at" => (now + 60).to_s})
       expect { nx.wait_vm_destroy }.to nap(10)
-    end
-
-    it "extends deadline if vm prevents destroy" do
-      expect(runner.vm).to receive(:prevent_destroy_set?).and_return(true)
-      expect(nx).to receive(:register_deadline).with(nil, 15 * 60, allow_extension: true, message: "finish destroying")
-      expect { nx.wait_vm_destroy }.to nap(10)
+      expect(Time.new(nx.frame["deadline_at"])).to eq(now + 15 * 60)
     end
 
     it "pops if vm destroyed" do
-      expect(nx).to receive(:vm).and_return(nil).twice
+      expect(nx).to receive(:vm).and_return(nil)
       expect(runner).to receive(:destroy)
 
       expect { nx.wait_vm_destroy }.to exit({"msg" => "github runner deleted"})
@@ -2548,7 +2664,7 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       before do
         GithubCompletedWorkflowJob.create_partition(workflow_run_create_date)
         runner.update(repository_id: workflow_run.repository_id, job_id: 789, run_id: 456, run_attempt: 2, head_branch: "main", workflow_name: "CI", job_name: "test", job_created_at: now + 5, job_started_at: now + 25, job_completed_at: now + 95, status: "completed", conclusion: "success", ready_at: now + 30, completed_at: now + 100.25, billed_vm_size: "standard-4")
-        expect(nx).to receive(:vm).and_return(nil).twice
+        expect(nx).to receive(:vm).and_return(nil)
       end
 
       def completed_jobs
@@ -2587,6 +2703,13 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
           vm_family: "standard",
           duration: 71, # (completed_at - ready_at).ceil
         }])
+      end
+
+      it "stores the duration from the job start if the job started after the runner was ready" do
+        runner.update(job_started_at: now + 40)
+
+        expect { nx.wait_vm_destroy }.to exit({"msg" => "github runner deleted"})
+        expect(completed_jobs.select_map(:duration)).to eq([61])
       end
 
       it "uses the runner label if there is no actual label" do

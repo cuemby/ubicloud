@@ -15,7 +15,7 @@ code, with the files named at the end, or marked as guidance.
 | `web` console and API | TCP `PORT` (3000), plain HTTP, all interfaces | Your TLS proxy or load balancer only. The proxy is the public endpoint |
 | Admin site | The same port and process as the console | See [Admin site](#admin-site) |
 | `respirate`, `monitor` | Nothing: no listening port | Make no inbound rule for them. They connect out, see below |
-| Control-plane database | Your PostgreSQL port | The three processes and your administrators' tools; nothing public |
+| Control-plane database | Your PostgreSQL port | The control plane's processes and your administrators' tools; nothing public |
 | Hosts | SSH (22), whatever the control plane's firewall rules open for virtual machines, and any [forwarded ports](region-bring-up.md#forward-a-port) | SSH from the control plane's addresses and your operators only |
 | Service virtual machines | Per service | See [Service virtual machines](#service-virtual-machines) |
 
@@ -83,7 +83,14 @@ What the code enforces (`clover_admin.rb`):
   `rake 'create_prod_admin_account[login]'`, which prints a generated
   password. The password must be at least 16 characters when changed.
 - Two-factor authentication by WebAuthn security key is required to reach
-  anything after login, except in development with a debug setting.
+  anything after login, except in development with a debug setting and for
+  logins through an OIDC provider.
+- Login through an OIDC provider is off unless you set
+  `CLOVER_ADMIN_OIDC_PROVIDER_ID` to the id of an `OidcProvider`. Members of
+  `CLOVER_ADMIN_OIDC_GROUPS` then get full access, and members of
+  `CLOVER_ADMIN_OIDC_VIEWER_GROUPS` can look but not change anything. The
+  site doesn't ask them for a security key, so require a second factor in
+  the provider.
 - A strict Content Security Policy and `frame-ancestors none`.
 - No account lockout, throttle or IP restriction. There is no `lockout`
   feature in the admin authentication setup, so a password can be
@@ -171,8 +178,9 @@ role that is too narrow fails at runtime, on a rarely used path.
 
 ## Host SSH access
 
-- The control plane logs in to hosts as user `rhizome` with an ed25519
-  key generated for that host and stored encrypted. Operators do not
+- The control plane logs in to hosts as user `rhizome` with a key
+  generated for that host and stored encrypted: P-384 for new hosts,
+  ed25519 for hosts set up by earlier versions. Operators do not
   share it. During host setup it also installs `OPERATOR_SSH_PUBLIC_KEYS`
   for `root`, replacing root's previous authorized keys; see
   [Region bring-up](region-bring-up.md#provider-support).
@@ -199,6 +207,69 @@ role that is too narrow fails at runtime, on a rarely used path.
   `SetupNftables` step of host setup). Change firewalling through the
   control plane, not by hand on the host, or the next reconfiguration may
   overwrite your change (inferred).
+
+## Kernel TLS guard on hosts
+
+CVE-2026-145930 lets a local process become root through kernel TLS. Linux
+kernels from 4.20 on are affected. Until a host runs a kernel with the fix,
+[ktls-guard](https://github.com/ubicloud/ktls-guard) refuses kernel TLS to
+every process on it. It protects the host itself, not the kernels inside
+virtual machines.
+
+New hosts get the guard when they are set up. **Hosts you already have don't
+get it from an upgrade alone:**
+
+1. Upgrade the control plane, then [roll out rhizome](upgrades.md#host-software-rhizome)
+   to every host. The guard's installer is part of rhizome.
+2. Check that the hosts can reach `github.com`. They download one file,
+   version 0.1.0 of the guard, and check its SHA-256 checksum:
+
+   | Hosts | File in `https://github.com/ubicloud/ktls-guard/releases/download/v0.1.0/` | SHA-256 |
+   | --- | --- | --- |
+   | x64 | `ktls-guard_Linux_x86_64.tar.gz` | `4127e2de5666521a982739e9e97ac11e5623c5e7bfd8a4be0b0579e8e917f58d` |
+   | arm64 | `ktls-guard_Linux_arm64.tar.gz` | `8770c8727e833b191dde62cbd24a85b39f441e5fcb3881736198988573727b20` |
+
+3. Install it on one host first, in `bin/pry`:
+
+   ```ruby
+   VmHost["<host ubid>"].incr_enable_ktls_guard
+   ```
+
+4. Then install it on the others, one after another. This is also the
+   "semaphores" rollout on the admin site's "Manage Rollouts" page, with the
+   class `VmHost` and the semaphore `enable_ktls_guard`:
+
+   ```ruby
+   Prog::RolloutSemaphore.assemble(
+     semaphore: "enable_ktls_guard",
+     ids: VmHost.where(ktls_guard: 0).select_map(:id),
+     wait: "wait",
+   )
+   ```
+
+5. Check the result. No host should be left with 0:
+
+   ```ruby
+   VmHost.select_order_map([:ktls_guard, :id])
+   ```
+
+**No restart is needed**, of the host or its virtual machines. The guard works
+as soon as it is installed, tests itself, and is applied again at every boot
+by `ktls-guard.service`. Programs on the host can't use kernel TLS while it is
+on. Sockets that already use it keep it.
+
+| `vm_host.ktls_guard` | Meaning |
+| --- | --- |
+| 0 | Not protected |
+| 1 | The guard is installed |
+| 2 | The kernel has the fix, so the guard isn't needed |
+| 3 | The kernel has the fix, and the guard is still installed |
+
+If the installation fails, there is a `KtlsGuardFailed` page with the error,
+the host keeps its previous value, and nothing tries again: fix the cause and
+raise `enable_ktls_guard` again. The code knows a fixed kernel for Debian 13
+(6.12.122) and none for Ubuntu yet, so Ubuntu hosts get the guard whichever
+kernel they run. `incr_disable_ktls_guard` removes it.
 
 ## Customer-facing settings
 
@@ -246,5 +317,7 @@ unreviewed ones, so keep your own tests in the path.
 - `model/sshable.rb:240-330`, `prog/rotate_ssh_key.rb`,
   `prog/bootstrap_rhizome.rb`, `prog/setup_sshd_config.rb`,
   `rhizome/common/lib/sshd_config_setup.rb`, `prog/vm/host_nexus.rb`
+- `prog/setup_ktls_guard.rb`, `rhizome/host/lib/ktls_guard_setup.rb`,
+  `prog/rollout_semaphore.rb`
 - `bin/pry`, `bin/rake-task-runner`, `migrate/ph/20230315_tables.rb`
 - `Dockerfile` (runs as an unprivileged user), `SECURITY.md`

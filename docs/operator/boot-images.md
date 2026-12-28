@@ -27,6 +27,7 @@ The key of an object in the bucket is
 | Ubuntu 26.04 | `ubuntu-resolute` | `img` | `ubuntu-resolute-x64-20260520.img` |
 | Ubuntu 24.04 | `ubuntu-noble` | `img` | `ubuntu-noble-x64-20250502.1.img` |
 | Ubuntu 22.04 | `ubuntu-jammy` | `img` | `ubuntu-jammy-x64-20250508.img` |
+| Debian 13, for new MinIO servers | `debian-13` | `raw` | `debian-13-x64-20260601-2496.raw` |
 
 The architecture is `x64` or `arm64`.
 
