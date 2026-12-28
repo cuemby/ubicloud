@@ -13,7 +13,8 @@ ingress there.
 ## How it works
 
 Each database hostname has an AAAA record with the address of the database,
-and an A record for each host with a working ingress. The host forwards TCP
+and an A record for each host with a working ingress, or for the public address
+of a [gateway in front of the hosts](#hosts-behind-a-gateway). The host forwards TCP
 ports 5432 and 6432 (PgBouncer) to the ingress on it. The ingress reads the
 hostname at the start of the TLS handshake and connects to the same port of
 that database.
@@ -92,7 +93,7 @@ Restart the control-plane processes after changing them.
 When the first ingress of a location is ready, its state becomes `healthy`
 and the hostnames of **all databases in the location** change: they get an
 AAAA record if they had none, and their A records have the addresses of the
-hosts. This is also the case for databases that have their own IPv4 address,
+hosts or their gateway. This is also the case for databases that have their own IPv4 address,
 so first check the limits below. Their clients use the new address for new
 connections only.
 

@@ -348,8 +348,8 @@ class PostgresResource < Sequel::Model
   end
 
   # The records that the hostname should have, as values by type. If the location
-  # has ingresses, the A records have the addresses of their hosts, even if the
-  # database has its own IPv4 address.
+  # has ingresses, the A records have PostgresIngress.public_ipv4_addresses, even if
+  # the database has its own IPv4 address.
   def public_dns_records
     vm = representative_server.vm
     return {CNAME: [vm.aws_instance.ipv4_dns_name + "."]} if location.aws?

@@ -140,7 +140,7 @@ for their own virtual machines, which needs a routed subnet as before.
 The hostname of a database without an IPv4 address always has an AAAA
 record. Clients without IPv6 can connect once the location has a
 [Postgres ingress](postgres-ingress.md): the hostname then also has A
-records with the addresses of the hosts, as it does for databases that have
+records for the ingress, as it does for databases that have
 an IPv4 address. Without an ingress, only clients with IPv6 can connect.
 
 Without a [DNS zone](external-services.md#dns-zones) for the databases,
