@@ -44,7 +44,7 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
 
   let(:node) {
     nic = Prog::Vnet::NicNexus.assemble(_kubernetes_cluster.private_subnet_id, ipv4_addr: "172.19.145.64/26", ipv6_addr: "fd40:1a0a:8d48:182a::/79").subject
-    vm = Prog::Vm::Nexus.assemble_with_sshable(Config.kubernetes_service_project_id, name: "test-vm", private_subnet_id: _kubernetes_cluster.private_subnet_id, nic_id: nic.id).subject
+    vm = Prog::Vm::Nexus.assemble_with_sshable(Config.kubernetes_service_project_id, name: "test-vm", private_subnet_id: _kubernetes_cluster.private_subnet_id, nic_id: nic.id, enable_ip4: true).subject
     vm.update(ephemeral_net6: "2001:db8:85a3:73f2:1c4a::/79", created_at: Time.now - 1)
     KubernetesNode.create(vm_id: vm.id, kubernetes_cluster_id: _kubernetes_cluster.id)
   }
@@ -111,6 +111,23 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
       expect(new_vm.vcpus).to eq(4)
       expect(new_vm.strand.stack.first["storage_volumes"].first["size_gib"]).to eq(37)
       expect(new_vm.boot_image).to eq("kubernetes-#{Option.selectable_kubernetes_versions.first.tr(".", "_")}")
+    end
+
+    it "creates nodes with a public IPv4 address only if the location gives service VMs one" do
+      expect { prog.create_node }.to hop("bootstrap_rhizome")
+      expect(KubernetesNode[prog.node_id].vm.ip4_enabled).to be true
+
+      kubernetes_cluster.location.update(service_vm_ipv4: false)
+      expect { prog.create_node }.to hop("bootstrap_rhizome")
+      expect(KubernetesNode[prog.node_id].vm.ip4_enabled).to be false
+
+      refresh_frame(prog, new_values: {"nodepool_id" => kubernetes_nodepool.id})
+      worker_prog = described_class.new(prog.strand)
+      worker_prog.kubernetes_cluster.location.update(service_vm_ipv4: false)
+      expect { worker_prog.create_node }.to hop("bootstrap_rhizome")
+      worker = KubernetesNode[worker_prog.node_id]
+      expect(worker.kubernetes_nodepool_id).to eq kubernetes_nodepool.id
+      expect(worker.vm.ip4_enabled).to be false
     end
 
     it "creates a worker node and hops if a nodepool is given" do
@@ -207,6 +224,36 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
           }
         }
       NFT
+    end
+
+    def expect_bootstrap_with_nft_rules(rules)
+      prog.node.vm.strand.update(label: "wait")
+      sshable = prog.vm.sshable
+      expect(sshable).to receive(:_cmd).with("sudo tee /etc/nftables.conf > /dev/null", stdin: rules).ordered
+      expect(sshable).to receive(:_cmd).with("sudo systemctl enable --now nftables").ordered
+      expect(sshable).to receive(:_cmd).with("sudo tee /etc/sysctl.d/99-disable-mptcp.conf > /dev/null", stdin: "net.mptcp.enabled=0\n").ordered
+      expect(sshable).to receive(:_cmd).with("sudo sysctl --system").ordered
+      expect(sshable).to receive(:_cmd).with("sudo systemctl enable --now kubelet").ordered
+      expect { prog.bootstrap_rhizome }.to hop("wait_bootstrap_rhizome")
+    end
+
+    it "lets control plane nodes without a public IPv4 address reach their own API server by the load balancer's hostname" do
+      prog.vm.update(ip4_enabled: false)
+      expect_bootstrap_with_nft_rules(expected_nft_rules + <<~NFT)
+
+        table ip6 api_server {
+          chain output {
+            type nat hook output priority dstnat; policy accept;
+            ip6 daddr 2001:db8:85a3:73f2:1c4a::2 tcp dport 443 dnat to [2001:db8:85a3:73f2:1c4a::2]:6443
+          }
+        }
+      NFT
+    end
+
+    it "does not translate the API server port on worker nodes without a public IPv4 address" do
+      prog.vm.update(ip4_enabled: false)
+      refresh_frame(prog, new_values: {"nodepool_id" => kubernetes_nodepool.id})
+      expect_bootstrap_with_nft_rules(expected_nft_rules)
     end
 
     it "waits until the node is ready" do
@@ -378,6 +425,18 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
     it "naps while the load balancer does not serve the api server yet" do
       expect(session).to receive(:_exec!).with("sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s get --raw=/healthz").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("couldn't get current server API group list: connection refused", 1))
       expect { prog.wait_api_server_lb }.to nap(5)
+    end
+
+    it "waits for the load balancer to serve IPv6 if the node has no public IPv4 address" do
+      prog.vm.update(ip4_enabled: false)
+      lb = kubernetes_cluster.api_server_lb
+      lb.add_vm(prog.vm)
+      lb.vm_ports_by_vm(prog.vm).where(stack: "ipv4").update(state: "up")
+      expect { prog.wait_api_server_lb }.to nap(5)
+
+      lb.vm_ports_by_vm(prog.vm).where(stack: "ipv6").update(state: "up")
+      expect(session).to receive(:_exec!).with("sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s get --raw=/healthz").and_return(Net::SSH::Connection::Session::StringWithExitstatus.new("ok", 0))
+      expect { prog.wait_api_server_lb }.to hop("install_cni")
     end
   end
 

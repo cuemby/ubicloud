@@ -23,7 +23,7 @@ nodes =
           )
         end
       end
-    { name: vm.name, state: vm.display_state, hostname: vm.ip4_string, retire: }
+    { name: vm.name, state: vm.display_state, hostname: vm.public_address, retire: }
   end
 
 headers = %w[Name State Hostname]

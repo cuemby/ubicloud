@@ -76,7 +76,7 @@ class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
       size: vm_size,
       storage_volumes:,
       boot_image:,
-      enable_ip4: true,
+      enable_ip4: kubernetes_cluster.location.service_vm_ipv4,
       kubernetes_cluster_id: kubernetes_cluster.id,
       kubernetes_nodepool_id: kubernetes_nodepool&.id,
     ).subject
@@ -131,6 +131,24 @@ class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
         }
       }
     NFT
+
+    # Control plane nodes use the API server by the hostname of its load
+    # balancer, which has their own address too. Connections to the node's own
+    # IPv6 address never leave the node, so the load balancer can't translate
+    # their port. Nodes with a public IPv4 address don't need this: that address
+    # isn't on the node itself, so connections to it get to the load balancer.
+    if kubernetes_nodepool.nil? && !vm.ip4_enabled
+      nft_rules += <<~NFT
+
+        table ip6 api_server {
+          chain output {
+            type nat hook output priority dstnat; policy accept;
+            ip6 daddr #{vm.ip6} tcp dport 443 dnat to [#{vm.ip6}]:6443
+          }
+        }
+      NFT
+    end
+
     vm.sshable.cmd("sudo tee /etc/nftables.conf > /dev/null", stdin: nft_rules)
     vm.sshable.cmd("sudo systemctl enable --now nftables")
 
@@ -203,6 +221,11 @@ class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
   end
 
   label def wait_api_server_lb
+    # A node without a public IPv4 address connects to its own API server below
+    # (see bootstrap_rhizome), which doesn't show that the load balancer works.
+    # The other nodes need it to join.
+    nap 5 unless vm.ip4_enabled || !kubernetes_cluster.api_server_lb.active_vm_ports_dataset.where(stack: "ipv6").empty?
+
     kubernetes_cluster.client.kubectl("get --raw=/healthz")
     hop_install_cni
   rescue RuntimeError

@@ -32,6 +32,14 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
       expect(strand.stack.first["skip_verification"]).to be false
     end
 
+    it "creates the builder vm with an IPv4 address only if the location gives service VMs one" do
+      expect(vm.ip4_enabled).to be true
+
+      Location[location_id].update(service_vm_ipv4: false)
+      without_ipv4 = described_class.new(described_class.assemble(kubernetes_version: "v1.35", location_id:, image_version: "20260731.1.0"))
+      expect(without_ipv4.vm.ip4_enabled).to be false
+    end
+
     it "reuses the machine image when building another version" do
       first = strand
       second = described_class.assemble(kubernetes_version: "v1.35", location_id:, image_version: "20260731.1.0")

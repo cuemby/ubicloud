@@ -743,6 +743,21 @@ RSpec.describe Clover, "Kubernetes" do
       end
     end
 
+    describe "nodepool nodes tab" do
+      it "shows the IPv6 address of nodes without a public IPv4 address" do
+        vm = assemble_worker_node(kc, "node1").vm
+        vm.update(ephemeral_net6: "2001:db8:85a3:73f2:1c4a::/79")
+
+        visit "#{project.path}#{kc.nodepools.first.path}/nodes"
+        expect(page.find_by_id("node-node1").text).to include "2001:db8:85a3:73f2:1c4a::2"
+
+        add_ipv4_to_vm(vm, "192.0.2.1")
+        page.refresh
+        expect(page.find_by_id("node-node1").text).to include "192.0.2.1"
+        expect(page.find_by_id("node-node1").text).not_to include "2001:db8"
+      end
+    end
+
     describe "retire node" do
       it "can retire a worker node from the nodepool nodes tab" do
         node = assemble_worker_node(kc, "node1")
