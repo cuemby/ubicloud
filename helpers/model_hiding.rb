@@ -35,7 +35,7 @@ class Clover < Roda
         ::ParseableResource => [:client_for_project],
         ::PaymentMethod => [:fraud?],
         ::PostgresLogDestination => [:url_prefix],
-        ::PostgresResource => [:default_version, :ha_type_none, :generate_postgres_options, :maintenance_hour_options, :maintenance_window_days_mask],
+        ::PostgresResource => [:default_version, :ha_type_none, :generate_postgres_options, :maintenance_hour_options, :maintenance_window_days_mask, :postgres_locations],
         ::PostgresServer => [:victoria_metrics_client, :restart_sensitive_params],
         ::PrivateLinkServiceAwsResource => [:supported_regions],
         ::SubjectTag => [:admin_tag?, :options_for_project, :subject_id_map_for_project_and_accounts],
