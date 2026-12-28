@@ -36,8 +36,8 @@ the monthly invoicing job does not run, and nothing is ever charged.
 
 - Docker Engine with Compose v2.24.4 or newer (the overlay uses the
   `!reset` and `!override` tags).
-- Enough memory and time for the image build, which installs Node.js
-  packages and compiles native Ruby gems.
+- Enough memory and time for the image build, which compiles
+  native Ruby gems.
 - Port 3000 free on `127.0.0.1`, or another port set in `LAB_CONSOLE_PORT`.
 
 ## Start the lab

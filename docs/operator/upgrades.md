@@ -95,8 +95,13 @@ a new image, a migration and a restart.
    DB[:vm_storage_volume].exclude(spdk_installation_id: nil).count
    ```
 
-   If they aren't, don't upgrade yet. Move the volumes to ubiblk and remove
-   SPDK from the hosts with the old version, which still has the code for it.
+   If they aren't, don't upgrade yet. The old version can't move a volume to
+   ubiblk, so replace the virtual machines that have one. Then remove SPDK
+   from the hosts with the old version, which still has the code for it:
+
+   ```ruby
+   DB[:spdk_installation].select_map(:id).each { Prog::Storage::RemoveSpdk.assemble(it) }
+   ```
 3. **Restart the processes** on the new image. In a rolling restart:
    - `web`: replace containers one at a time behind the load balancer.
    - `respirate`: send `SIGTERM`. It stops taking new strands, waits up
