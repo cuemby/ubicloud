@@ -162,6 +162,14 @@ If there is no room, a new cluster or an upgrade waits until there is. The
 cluster's page then tells the customer that there is no room at the moment,
 and you get the page "No capacity left at ...".
 
+### When a host is lost
+
+While a whole host is lost, changes to load balancers that have a machine on
+that host are blocked, so new public services of clusters with a node there
+get no address until the host is back. The address of a control plane node on
+that host can also stay in the DNS name of the cluster's API until then, which
+makes some `kubectl` calls slow or fail.
+
 ### Who can connect to clusters
 
 The API server's port, 443, and the port of every service of type

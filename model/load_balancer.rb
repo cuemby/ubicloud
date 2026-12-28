@@ -51,7 +51,7 @@ class LoadBalancer < Sequel::Model
   # VMs with a port that passes its health check, on a host that isn't known to
   # be down. The health checks run on the host, so they stop with it.
   def up_vm_ids
-    vms_on_down_hosts = Vm.where(vm_host_id: Strand.where(prog: "Vm::HostNexus", label: "unavailable").select(:id))
+    vms_on_down_hosts = Vm.where(vm_host_id: Strand.where(prog: "Vm::HostNexus", label: VmHost::DOWN_STRAND_LABELS).select(:id))
     vms_dataset
       .where(Sequel[:load_balancers_vms][:id] => active_vm_ports_dataset.select(Sequel[:load_balancer_vm_port][:load_balancer_vm_id]))
       .exclude(Sequel[:vm][:id] => vms_on_down_hosts.select(:id))

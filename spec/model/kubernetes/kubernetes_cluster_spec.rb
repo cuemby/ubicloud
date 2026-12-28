@@ -253,8 +253,13 @@ RSpec.describe KubernetesCluster do
       nodes[0].vm.update(vm_host_id: host.id)
       expect(kc.management_node).to eq nodes[0]
 
-      host.strand.update(label: "unavailable")
-      expect(described_class[kc.id].management_node).to eq nodes[1]
+      %w[unavailable prep_reboot reboot prep_hardware_reset hardware_reset].each do |label|
+        host.strand.update(label:)
+        expect(described_class[kc.id].management_node).to eq(nodes[1]), label
+      end
+
+      host.strand.update(label: "wait")
+      expect(described_class[kc.id].management_node).to eq nodes[0]
     end
   end
 
