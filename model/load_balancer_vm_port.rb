@@ -8,6 +8,14 @@ class LoadBalancerVmPort < Sequel::Model
   plugin ResourceMethods
   include HealthMonitorMethods
 
+  dataset_module do
+    # The health checks run on the host of the VM, so there is nothing to
+    # monitor before the VM has one.
+    def with_vm_host
+      where(load_balancer_vm_id: LoadBalancerVm.where(vm_id: Vm.exclude(vm_host_id: nil).select(:id)).select(:id))
+    end
+  end
+
   def load_balancer
     load_balancer_port.load_balancer
   end

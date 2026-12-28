@@ -176,6 +176,7 @@ class LoadBalancer < Sequel::Model
         vm_ports_by_vm(vm).destroy
       end
       load_balancer_vms_dataset[vm_id: vm.id].destroy
+      Strand.create(prog: "Vnet::UpdateLoadBalancerNode", label: "clean_up_removed_vm", stack: [{subject_id: vm.id, load_balancer_id: id}])
       incr_rewrite_dns_records
     end
   end

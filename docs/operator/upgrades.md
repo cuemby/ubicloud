@@ -130,14 +130,54 @@ a new image, a migration and a restart.
 
    ```ruby
    ids = LoadBalancerVm.select_map(:vm_id)
-   Prog::RolloutSemaphore.assemble(semaphore: "update_firewall_rules", ids:, gap: 5, wait: false, auto_exit: true) unless ids.empty?
+   Prog::RolloutSemaphore.assemble(semaphore: "update_firewall_rules", ids:, gap: 5, initial_gap: 5, wait: false, auto_exit: true) unless ids.empty?
    ```
 
-   It raises the semaphore on one virtual machine at a time, a few seconds
+   It raises the semaphore on one virtual machine at a time, five seconds
    apart, and doesn't wait for machines that are stopped: they apply the
    rules after their next start. The semaphore rollout on the admin site
    does the same with "Vm - update_firewall_rules", but for every virtual
-   machine, not only those behind load balancers.
+   machine, not only those behind load balancers. It has no `initial_gap`:
+   the first tenth of the machines, at least 2 and at most 15, are then five
+   times the gap apart.
+
+   **If the upgrade changes `prog/vnet/update_load_balancer_node.rb`**, load
+   balancers you already have keep their old rules until they are updated for
+   another reason. With the rules from before the chain `mark_load_balanced`,
+   a connection through a strict firewall fails if its first packet is lost.
+   Once the new `respirate` runs, update them all:
+
+   ```ruby
+   ids = LoadBalancer.select_map(:id)
+   Prog::RolloutSemaphore.assemble(semaphore: "update_load_balancer", ids:, gap: 5, initial_gap: 5, wait: false, auto_exit: true) unless ids.empty?
+   ```
+
+   Open connections stay. Machines on a lost host get the rules when it is
+   back.
+
+   Before that version, a virtual machine that was removed from a load
+   balancer could keep its rules: the port of the load balancer at the
+   machine's own address still led to the others. The rollout doesn't reach
+   these machines, because they are in no load balancer. This finds them and
+   removes the rules:
+
+   ```ruby
+   Vm.exclude(vm_host_id: nil).exclude(id: LoadBalancerVm.select(:vm_id)).all do |vm|
+     tables = vm.vm_host.sshable.cmd("sudo ip netns exec :name nft list tables", name: vm.inhost_name)
+     next unless tables.include?("table inet nat")
+
+     puts "removing the rules of #{vm.ubid}"
+     Strand.create(prog: "Vnet::UpdateLoadBalancerNode", label: "remove_load_balancer", stack: [{subject_id: vm.id}])
+   rescue Sshable::SshError, *Sshable::SSH_CONNECTION_ERRORS => ex
+     puts "could not check #{vm.ubid}: #{ex.class}"
+   end
+   ```
+
+   It opens a connection for every such machine, one after the other, and only
+   reads until it finds one. A machine that it can't check has no network at
+   the moment, for example because it wasn't started after a restart of its
+   host, or its host can't be reached. The former has no rules left; run it
+   again for the latter.
 
 Settings read from the environment take effect at the restart. Changing
 a setting without changing the image is the same procedure without the
@@ -198,6 +238,39 @@ is one: raise the semaphore `enable_ktls_guard` on them.
 Before a large rollout, try it on one host or location, by listing only
 that location. Roll hosts out in an order that never takes every host that
 holds a replica of something down at the same time.
+
+### Machines that a host restart left half connected
+
+Before `VmSetup#reconnect_netns` in `rhizome/host/lib/vm_setup.rb`, a host that
+restarted twice in a row could start a virtual machine and then try to build
+its network again. The machine runs and answers, but changes to its firewall
+and load balancer no longer reach it, and its strand fails again and again in
+`start_after_host_reboot` with `RTNETLINK answers: File exists`.
+
+Roll out rhizome to the hosts. The strand then repairs the machine at its next
+attempt, at most about ten minutes later, without stopping or disconnecting
+it. **Don't restart such a machine to repair it**: that isn't needed.
+
+To check a host for machines that are still in this state, run this on it as
+`root`:
+
+```sh
+for dir in /vm/*; do
+  vm=${dir##*/}
+  pid=$(systemctl show -p MainPID --value "$vm")
+  [ "$pid" = 0 ] || [ "/var/run/netns/$vm" -ef "/proc/$pid/ns/net" ] || echo "$vm"
+done
+```
+
+It prints the names of the machines. If it still prints one after the rollout,
+have the step run again, in `bin/pry`:
+
+```ruby
+Vm.exclude(vm_host_id: nil).all.find { it.inhost_name == "<name>" }.incr_start_after_host_reboot
+```
+
+For a machine that runs, the step only repairs the connection and then applies
+the rules of its firewall and load balancer again.
 
 ## Boot images
 
