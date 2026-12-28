@@ -32,14 +32,15 @@ zone; that part is outside the control plane.
 | `VM_SERVICE_HOSTNAME` | unset | Virtual machine names; see [below](#names-of-virtual-machines) |
 | `KUBERNETES_SERVICE_HOSTNAME`, `_V2` | unset | Kubernetes cluster names. Nodes join a cluster by its name, so clusters need this zone or that of the load balancers |
 | `MINIO_HOST_NAME`, `VICTORIA_METRICS_HOST_NAME`, `PARSEABLE_HOST_NAME` | `minio.ubicloud.com`, `metrics.ubicloud.com`, `logs.ubicloud.com` | Names of the service clusters. A zone with exactly this name in the service's project makes the service register itself and get a publicly trusted certificate |
-| `INFERENCE_DNS_ZONE` | `ai.ubicloud.com` | Inference endpoints; leave alone unless you run them |
+| `INFERENCE_DNS_ZONE` | `ai.ubicloud.com` | Inference endpoints. Without your own brand, leave alone unless you run them; with it, set it even if you don't |
 
 The defaults are names the upstream project controls. A control
 plane that leaves them as they are will try to use names it does not own.
 With [its own brand](branding.md#service-names), a control plane refuses
-to start until the names that have a default are set.
-Set every one you use, and create the zone in the matching service
-project (`DNS_SERVICE_PROJECT_ID`, `POSTGRES_SERVICE_PROJECT_ID`,
+to start until all the names that have a default are set, even those of
+services you don't run. Without one, set every name you use.
+For each name you use, create the zone in the matching service project
+(`DNS_SERVICE_PROJECT_ID`, `POSTGRES_SERVICE_PROJECT_ID`,
 `MINIO_SERVICE_PROJECT_ID`, and so on).
 
 Without a zone, most things still work by address: PostgreSQL customers

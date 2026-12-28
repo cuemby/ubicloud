@@ -20,7 +20,7 @@
   ]
 ) %>
 
-<% aws_page = "#{h(Config.website_url)}/postgresql-on-aws-high-iops" unless Config.website_url.empty?
+<% aws_page = "#{h(Config.website_url)}/postgresql-on-aws-high-iops" if Config.website_url == Branding::DEFAULT_BRAND[:website_url]
   byoc_description_html, additional_element_html = if @project.get_ff_private_locations
     [
       aws_page ? "<p><a href='#{aws_page}'>Learn more</a> about running #{h(Config.product_name)} Postgres on AWS, including in your own account with Bring-Your-Own-Cloud.</p>" : "<p>You can also run #{h(Config.product_name)} Postgres in your own AWS account with Bring-Your-Own-Cloud.</p>",

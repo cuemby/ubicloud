@@ -26,7 +26,7 @@ RSpec.describe Branding do
     it "names the settings that are left at Ubicloud's names in a control plane with its own brand" do
       allow(Config).to receive_messages(product_name: "Example Cloud", minio_host_name: "minio.example.com", inference_dns_zone: "notubicloud.com")
       expect(described_class.service_names_error).to end_with(
-        "set POSTGRES_SERVICE_HOSTNAME, POSTGRES_SERVICE_HOSTNAME_V3, VICTORIA_METRICS_HOST_NAME, PARSEABLE_HOST_NAME to names of your own",
+        "set POSTGRES_SERVICE_HOSTNAME, POSTGRES_SERVICE_HOSTNAME_V3, VICTORIA_METRICS_HOST_NAME, PARSEABLE_HOST_NAME to names of your own before creating resources, because changing them later renames existing ones",
       )
     end
 

@@ -2,9 +2,9 @@
 
 require_relative "spec_helper"
 
-# Renders the console with the settings of a brand that has terms, a privacy
-# policy and a support address, but no website, documentation or changelog of
-# its own, and checks that nothing leads to Ubicloud's website.
+# Renders the console with the settings of a brand that has a website, terms, a
+# privacy policy and a support address, but no documentation or changelog of its
+# own, and checks that nothing leads to Ubicloud's website.
 RSpec.describe Clover, "brand links" do
   let(:user) { create_account }
   let(:project) { user.create_project_with_default_policy("project-1") }
@@ -24,7 +24,7 @@ RSpec.describe Clover, "brand links" do
     allow(Config).to receive_messages(
       product_name: "Cuemby Cloud",
       support_email: "support@cuemby.com",
-      website_url: "",
+      website_url: "https://www.cuemby.com",
       docs_url: "",
       changelog_url: "",
       support_url: "",
@@ -141,6 +141,7 @@ RSpec.describe Clover, "brand links" do
       visit "#{project.path}#{path}"
       expect(page).to have_content(text)
       expect(page).to have_no_content(/documentation|learn more/i)
+      expect(page).to have_no_link(href: /postgresql-on-aws-high-iops/)
       expect_no_ubicloud_links(page.html, path)
     end
 
@@ -151,6 +152,7 @@ RSpec.describe Clover, "brand links" do
     project.set_ff_private_locations(true)
     visit "#{project.path}/postgres/create"
     expect(page).to have_content("You can also run Cuemby Cloud Postgres in your own AWS account with Bring-Your-Own-Cloud.")
+    expect(page).to have_no_link(href: /postgresql-on-aws-high-iops/)
 
     %w[overview settings].each do |tab|
       visit "#{project.path}#{lb.path}/#{tab}"

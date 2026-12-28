@@ -51,7 +51,7 @@ module Branding
     return if names.empty?
 
     "The brand is not the default, but these settings name services below Ubicloud's domains: " \
-      "set #{names.map { it.to_s.upcase }.join(", ")} to names of your own"
+      "set #{names.map { it.to_s.upcase }.join(", ")} to names of your own before creating resources, because changing them later renames existing ones"
   end
 
   def self.favicon_type

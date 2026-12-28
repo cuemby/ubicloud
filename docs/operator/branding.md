@@ -13,7 +13,7 @@ like Ubicloud.
 | --- | --- | --- |
 | `PRODUCT_NAME` | `Ubicloud` | Page titles, the admin site title, logo alternative text, email subjects, bodies, sign-off and copyright, flash and error messages, help text in the console and CLI, invoice and recovery code file names |
 | `SUPPORT_EMAIL` | `support@ubicloud.com` | Every support address shown in the console, in emails and in error messages, and the footer's mail link |
-| `WEBSITE_URL` | `https://www.ubicloud.com` | The link to `$WEBSITE_URL/postgresql-on-aws-high-iops`, the page about PostgreSQL on AWS, and the base of the documentation links below |
+| `WEBSITE_URL` | `https://www.ubicloud.com` | The base of the documentation links below. Only while it has its default value, the console also links to Ubicloud's page about PostgreSQL on AWS |
 | `DOCS_URL` | `$WEBSITE_URL/docs` | The documentation link in the top bar and the dashboard, and links to specific documentation pages |
 | `CHANGELOG_URL` | `$DOCS_URL/changelog?ref=console` | The changelog link in the top bar |
 | `SUPPORT_URL` | `$DOCS_URL/about/support` | The support tile on the dashboard. When empty, the tile opens a mail to `SUPPORT_EMAIL` |
@@ -42,16 +42,16 @@ the default.
 
 - `WEBSITE_URL=` also empties `DOCS_URL`, and `DOCS_URL=` also empties the
   four settings below it, unless they are set themselves.
-- Leave `WEBSITE_URL` empty even if you have a website, unless it has a
-  page at `/postgresql-on-aws-high-iops`.
 - If only one of `TERMS_OF_SERVICE_URL` and `PRIVACY_POLICY_URL` is empty,
   the notice on the sign-in pages names the other one; if both are, there
   is no notice.
 
-For example, a brand with only legal pages and a support address sets:
+For example, a brand with a website, legal pages and a support address, but
+no documentation, sets:
 
 ```
-WEBSITE_URL=
+WEBSITE_URL=https://www.example.com
+DOCS_URL=
 SUPPORT_EMAIL=support@example.com
 TERMS_OF_SERVICE_URL=https://www.example.com/terms
 PRIVACY_POLICY_URL=https://www.example.com/privacy
@@ -73,6 +73,10 @@ that are missing:
 [External services](external-services.md#dns-zones) says what each one
 names. They are needed even for services you don't run; a name without a DNS
 zone is not published anywhere.
+
+Set all six before you create the first resource. Changing them later
+renames existing resources, whose certificates and host entries keep the
+old name until they are refreshed.
 
 ### Documentation links
 

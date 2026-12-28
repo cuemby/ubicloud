@@ -156,6 +156,21 @@ RSpec.describe Clover, "branding" do
     end
   end
 
+  describe "PostgreSQL on AWS page" do
+    it "is linked from the PostgreSQL create page with the default website" do
+      location = create_private_location(project:)
+      Location.where(id: location.id).update(project_id: nil, visible: true)
+      login(user.email)
+
+      visit "#{project.path}/postgres/create"
+      expect(page).to have_link("BYOC (AWS)", href: "https://www.ubicloud.com/postgresql-on-aws-high-iops")
+
+      project.set_ff_private_locations(true)
+      visit "#{project.path}/postgres/create"
+      expect(page).to have_link("Learn more", href: "https://www.ubicloud.com/postgresql-on-aws-high-iops")
+    end
+  end
+
   describe "website and documentation links" do
     before do
       allow(Config).to receive_messages(
