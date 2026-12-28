@@ -483,10 +483,13 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
 
       before do
         lb.certs.first.update(cert: "cert", csr_key: Clec::Cert.ec_key.to_der)
-        allow(Prog::Vnet::CertServer).to receive(:new).and_wrap_original do |original, *args|
-          original.call(*args).tap do |prog|
-            next unless (vm_host = prog.vm.vm_host)
+      end
 
+      # Classes are frozen in frozen specs, so stub the instances instead
+      def stub_cert_server_cmds(child)
+        allow(child).to receive(:prog_run) do |&block|
+          prog = child.load
+          if (vm_host = prog.vm.vm_host)
             allow(vm_host.sshable).to receive(:_cmd) do |cmd, **|
               verb, name = cmd.split.last(2)
               case verb
@@ -496,6 +499,7 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
               end
             end
           end
+          prog.run(&block)
         end
       end
 
@@ -503,7 +507,10 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
         children("Vnet::CertServer")
           .select { it.exitval.nil? && it.stack[0]["vm_id"] == vm.id && labels.include?(it.label) }
           .sort_by { labels.index(it.label) }
-          .each { |child| 3.times { child.run unless child.exitval } }
+          .each do |child|
+            stub_cert_server_cmds(child)
+            3.times { child.run unless child.exitval }
+          end
       end
 
       it "gets back to wait if certificates were enabled and disabled during the outage" do
