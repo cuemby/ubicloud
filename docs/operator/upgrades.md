@@ -121,6 +121,24 @@ a new image, a migration and a restart.
    (if you collect it) returns to near zero. After a restart, expect a
    short burst of delay while strands that were waiting run.
 
+   **If the upgrade changes `prog/vnet/metal/update_firewall_rules.rb`** so
+   that the virtual machines of a load balancer accept the requests they
+   pass on to each other, load balancers you already have keep losing
+   requests in subnets with a strict firewall until the rules of their
+   virtual machines are applied again. Once the new `respirate` runs, start
+   this rollout in `bin/pry`:
+
+   ```ruby
+   ids = LoadBalancerVm.select_map(:vm_id)
+   Prog::RolloutSemaphore.assemble(semaphore: "update_firewall_rules", ids:, gap: 5, wait: false, auto_exit: true) unless ids.empty?
+   ```
+
+   It raises the semaphore on one virtual machine at a time, a few seconds
+   apart, and doesn't wait for machines that are stopped: they apply the
+   rules after their next start. The semaphore rollout on the admin site
+   does the same with "Vm - update_firewall_rules", but for every virtual
+   machine, not only those behind load balancers.
+
 Settings read from the environment take effect at the restart. Changing
 a setting without changing the image is the same procedure without the
 migration.

@@ -18,7 +18,7 @@ class Clover
     algorithm, health_check_protocol, stack = typecast_params.nonempty_str!(%w[algorithm health_check_protocol stack].freeze)
     src_port, dst_port = typecast_params.pos_int!(%w[src_port dst_port].freeze)
     cert_enabled_param = typecast_params.bool("cert_enabled")
-    cert_enabled = cert_enabled_param.nil? ? health_check_protocol == "https" : cert_enabled_param
+    cert_enabled = cert_enabled_param.nil? ? health_check_protocol == "https" && (api? || load_balancer_certs_available?) : cert_enabled_param
     health_check_endpoint = typecast_params.nonempty_str("health_check_endpoint") || Prog::Vnet::LoadBalancerNexus::DEFAULT_HEALTH_CHECK_ENDPOINT
 
     unless (ps = authorized_private_subnet)

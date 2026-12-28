@@ -216,6 +216,36 @@ RSpec.describe Clover, "load balancer" do
           visit "#{project.path}/load-balancer/create"
           expect(page).to have_checked_field("Enable SSL Certificate")
         end
+
+        def create_with_https_health_check_and_without_certificate
+          ps
+          visit "#{project.path}/load-balancer/create"
+          fill_in "Name", with: "dummy-lb-1"
+          fill_in "Load Balancer Port", with: 80
+          fill_in "Application Port", with: 8000
+          select ps.name, from: "private_subnet_id"
+          select "HTTPS", from: "health_check_protocol"
+          uncheck "Enable SSL Certificate"
+          click_button "Create"
+
+          expect(page).to have_flash_notice("'dummy-lb-1' is created")
+          LoadBalancer.first(name: "dummy-lb-1")
+        end
+
+        it "makes no certificate for an HTTPS health check if certificates can't be made" do
+          lb = create_with_https_health_check_and_without_certificate
+          expect(lb.health_check_protocol).to eq "https"
+          expect(lb.cert_enabled).to be false
+        end
+
+        it "makes a certificate for an HTTPS health check if certificates can be made" do
+          allow(Config).to receive_messages(load_balancer_service_project_id: project.id, load_balancer_service_hostname_v2: "lb.example.com")
+          DnsZone.create(name: "lb.example.com", project_id: project.id)
+
+          lb = create_with_https_health_check_and_without_certificate
+          expect(lb.health_check_protocol).to eq "https"
+          expect(lb.cert_enabled).to be true
+        end
       end
 
       it "only offers private subnets in locations open to new resources" do
