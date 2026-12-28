@@ -199,6 +199,7 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
   describe "#wait_cert_broadcast" do
     it "naps for 1 second if not all children are done" do
       vm = Prog::Vm::Nexus.assemble("pub key", ps.project_id, name: "testvm", private_subnet_id: ps.id).subject
+      vm.update(vm_host_id: create_vm_host.id)
       nx.load_balancer.add_vm(vm)
       expect { nx.wait_cert_broadcast }.to nap(1)
     end
@@ -296,6 +297,194 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
         expect { nx.wait_destroy_children }.to hop("wait_all_vms_removed")
         expect(Strand.where(prog: "Vnet::LoadBalancerRemoveVm", parent_id: nx.strand.id).count).to eq 3
       end
+    end
+  end
+
+  describe "with a VM that can't get changes" do
+    let(:hosts) {
+      Array.new(2) { create_vm_host.tap { |vmh| Strand.create_with_id(vmh, prog: "Vm::HostNexus", label: "wait") } }
+    }
+    let(:vms) {
+      hosts.map.with_index do |vmh, i|
+        add_lb_vm(name: "vm#{i}", private_ipv4: "10.0.0.#{i + 1}/32", private_ipv6: "fd10:9b0b:6b4b:#{i + 1}::/64", public_ipv6: "2001:db8:#{i + 1}::/64").update(vm_host_id: vmh.id)
+      end
+    }
+    let(:lb) { nx.load_balancer }
+
+    def children(prog)
+      st.children_dataset.where(prog:).all
+    end
+
+    def updated_vm_ids
+      children("Vnet::UpdateLoadBalancerNode").map { it.stack[0]["subject_id"] }
+    end
+
+    def finish(children)
+      children.each { it.update(exitval: "{}") }
+    end
+
+    def cert_child(vm, label)
+      Strand.create(prog: "Vnet::CertServer", label:, stack: [{subject_id: lb.id, vm_id: vm.id}], parent_id: lb.id)
+    end
+
+    def start_update
+      expect { nx.update_vm_load_balancers }.to hop("wait_update_vm_load_balancers")
+    end
+
+    def finish_update
+      finish(children("Vnet::UpdateLoadBalancerNode"))
+      expect { nx.wait_update_vm_load_balancers }.to hop("wait")
+    end
+
+    def lose_host
+      hosts[1].strand.update(label: "unavailable")
+    end
+
+    def expect_missed_update
+      # A new instance per run, as in production
+      expect { described_class.new(st).wait }.to hop("rewrite_dns_records")
+      expect { described_class.new(st).rewrite_dns_records }.to hop("wait")
+      expect { described_class.new(st).wait }.to hop("update_vm_load_balancers")
+      expect { described_class.new(st).update_vm_load_balancers }.to hop("wait_update_vm_load_balancers")
+      expect(updated_vm_ids).to match_array(vms.map(&:id))
+      finish_update
+      expect(st.stack[0]).not_to have_key("missed_vm_ids")
+      expect { described_class.new(st).wait }.to nap(86400)
+    end
+
+    before do
+      lb.update(cert_enabled: false)
+      vms
+      lb.decr_rewrite_dns_records
+    end
+
+    it "updates all VMs at once if all hosts are up" do
+      start_update
+      expect(updated_vm_ids).to match_array(vms.map(&:id))
+      expect { nx.wait_update_vm_load_balancers }.to nap(1)
+      finish_update
+      expect(st.stack[0]).not_to have_key("missed_vm_ids")
+      expect { nx.wait }.to nap(86400)
+    end
+
+    VmHost::DOWN_STRAND_LABELS.each do |label|
+      it "leaves out a VM whose host is in #{label}, and updates it when the host is back" do
+        hosts[1].strand.update(label:)
+        start_update
+        expect(updated_vm_ids).to eq [vms[0].id]
+        finish_update
+        expect { nx.wait }.to nap(10)
+
+        hosts[1].strand.update(label: "wait")
+        expect_missed_update
+      end
+    end
+
+    it "stays changeable while a host is down" do
+      lose_host
+      2.times do |i|
+        lb.add_port(443 + i, 8443 + i)
+        expect { described_class.new(st).wait }.to hop("update_vm_load_balancers")
+        expect { described_class.new(st).update_vm_load_balancers }.to hop("wait_update_vm_load_balancers")
+        finish_update
+        expect { described_class.new(st).wait }.to hop("rewrite_dns_records")
+        expect { described_class.new(st).rewrite_dns_records }.to hop("wait")
+      end
+    end
+
+    it "keeps waiting for a VM if its host isn't known to be down" do
+      start_update
+      children("Vnet::UpdateLoadBalancerNode").each { it.update(try: 10) }
+      expect { nx.wait_update_vm_load_balancers }.to nap(1)
+      expect(Semaphore.where(name: "destroy")).to be_empty
+      expect(st.stack[0]).not_to have_key("missed_vm_ids")
+    end
+
+    it "cancels a running update if the host turns out to be down, and updates the VM when the host is back" do
+      start_update
+      child = children("Vnet::UpdateLoadBalancerNode").find { it.stack[0]["subject_id"] == vms[1].id }
+      lose_host
+      2.times { expect { nx.wait_update_vm_load_balancers }.to nap(1) }
+      expect(Semaphore.where(name: "destroy").select_map(:strand_id)).to eq [child.id]
+      expect(child.reload.run).to be_a(Prog::Base::Exit)
+      finish_update
+      # The VM may have been detached
+      expect { nx.wait }.to hop("rewrite_dns_records")
+      nx = described_class.new(st)
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      start_update
+      finish_update
+      nx.load_balancer.decr_update_load_balancer
+      expect { described_class.new(st).wait }.to nap(10)
+
+      hosts[1].strand.update(label: "wait")
+      expect_missed_update
+    end
+
+    it "remembers all missed VMs if a second host is lost during an update" do
+      lose_host
+      start_update
+      hosts[0].strand.update(label: "unavailable")
+      expect { nx.wait_update_vm_load_balancers }.to nap(1)
+      expect(st.stack[0]["missed_vm_ids"]).to match_array(vms.map(&:id))
+    end
+
+    it "forgets a missed VM that is no longer in the load balancer" do
+      lose_host
+      start_update
+      finish_update
+      lb.remove_vm(vms[1])
+      expect { nx.wait }.to hop("rewrite_dns_records")
+      nx = described_class.new(st)
+      expect { nx.update_vm_load_balancers }.to hop("wait_update_vm_load_balancers")
+      expect(st.stack[0]).not_to have_key("missed_vm_ids")
+    end
+
+    it "adds a VM without a host to DNS and updates it once it has one" do
+      dns_zone
+      vms[1].update(vm_host_id: nil, ephemeral_net6: nil)
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      expect(DnsRecord.where(type: "AAAA").select_order_map(:data)).to eq ["2001:db8:1::2", "fd10:9b0b:6b4b:1::2"]
+
+      # Its child only removes detached ports
+      nx = described_class.new(st)
+      expect { nx.update_vm_load_balancers }.to hop("wait_update_vm_load_balancers")
+      child = children("Vnet::UpdateLoadBalancerNode").find { it.stack[0]["subject_id"] == vms[1].id }
+      expect(child.run).to be_a(Prog::Base::Exit)
+      finish_update
+      expect { described_class.new(st).wait }.to nap(10)
+
+      vms[1].update(vm_host_id: hosts[1].id, ephemeral_net6: "2001:db8:2::/64")
+      expect_missed_update
+      expect(DnsRecord.where(type: "AAAA", tombstoned: false).select_map(:data)).to include("2001:db8:2::2", "fd10:9b0b:6b4b:2::2")
+    end
+
+    it "doesn't wait for certificate changes of unreachable VMs, and leaves them to their children" do
+      reachable = cert_child(vms[0], "setup_cert_server")
+      unreachable = cert_child(vms[1], "setup_cert_server")
+      ["wait_update_vm_load_balancers", "wait_cert_broadcast"].each do |label|
+        lose_host
+        expect { nx.public_send(label) }.to nap(1)
+
+        finish([reachable])
+        expect { nx.public_send(label) }.to hop("wait")
+        expect(children("Vnet::CertServer").map(&:id)).to eq [unreachable.id]
+
+        hosts[1].strand.update(label: "wait")
+        expect { nx.public_send(label) }.to nap(1)
+        reachable = cert_child(vms[0], "setup_cert_server")
+      end
+      expect(Semaphore.where(strand_id: unreachable.id)).to be_empty
+    end
+
+    it "still removes the VM on the lost host when the load balancer is deleted" do
+      unreachable = cert_child(vms[1], "reshare_certificate")
+      lose_host
+      expect { nx.destroy }.to hop("wait_destroy_children")
+      expect(unreachable.run).to be_a(Prog::Base::Exit)
+      expect { nx.wait_destroy_children }.to hop("wait_all_vms_removed")
+      expect(children("Vnet::LoadBalancerRemoveVm").map { it.stack[0]["subject_id"] }).to match_array(vms.map(&:id))
+      expect { nx.wait_all_vms_removed }.to nap(5)
     end
   end
 

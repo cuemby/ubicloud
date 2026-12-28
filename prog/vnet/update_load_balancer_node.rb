@@ -22,6 +22,8 @@ class Prog::Vnet::UpdateLoadBalancerNode < Prog::Base
       load_balancer.remove_vm_port(load_balancer_vm_port)
     end
 
+    pop "VM has no host" unless vm.vm_host
+
     # if there is literally no up resources to balance for, we simply not do
     # load balancing.
     hop_remove_load_balancer if load_balancer.active_vm_ports_dataset.empty?

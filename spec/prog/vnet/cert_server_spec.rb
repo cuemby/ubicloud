@@ -48,6 +48,11 @@ RSpec.describe Prog::Vnet::CertServer do
   end
 
   describe "#reshare_certificate" do
+    it "waits if the vm has no host yet" do
+      vm.update(vm_host_id: nil)
+      expect { nx.reshare_certificate }.to nap(5)
+    end
+
     it "puts the certificate and pops" do
       expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-cert-server put-certificate #{vm.inhost_name}", stdin: JSON.generate({cert_payload: "cert", cert_key_payload: OpenSSL::PKey::EC.new(cert.csr_key).to_pem}))
       expect { nx.reshare_certificate }.to exit({"msg" => "certificate is reshared"})
@@ -67,6 +72,11 @@ RSpec.describe Prog::Vnet::CertServer do
   end
 
   describe "#setup_cert_server" do
+    it "waits if the vm has no host yet" do
+      vm.update(vm_host_id: nil)
+      expect { nx.setup_cert_server }.to nap(5)
+    end
+
     it "starts the certificate server and pops" do
       expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-cert-server setup #{vm.inhost_name}")
       expect { nx.setup_cert_server }.to hop("put_certificate")
@@ -74,6 +84,11 @@ RSpec.describe Prog::Vnet::CertServer do
   end
 
   describe "#remove_cert_server" do
+    it "has nothing to remove if the vm has no host yet" do
+      vm.update(vm_host_id: nil)
+      expect { nx.remove_cert_server }.to exit({"msg" => "vm has no host"})
+    end
+
     it "removes the certificate files, server and hops to remove_load_balancer" do
       expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-cert-server stop_and_remove #{vm.inhost_name}")
 

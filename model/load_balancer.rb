@@ -51,11 +51,14 @@ class LoadBalancer < Sequel::Model
   # VMs with a port that passes its health check, on a host that isn't known to
   # be down. The health checks run on the host, so they stop with it.
   def up_vm_ids
-    vms_on_down_hosts = Vm.where(vm_host_id: Strand.where(prog: "Vm::HostNexus", label: VmHost::DOWN_STRAND_LABELS).select(:id))
     vms_dataset
       .where(Sequel[:load_balancers_vms][:id] => active_vm_ports_dataset.select(Sequel[:load_balancer_vm_port][:load_balancer_vm_id]))
-      .exclude(Sequel[:vm][:id] => vms_on_down_hosts.select(:id))
+      .exclude(Sequel[:vm][:id] => Vm.on_down_host.select(:id))
       .select_map(Sequel[:vm][:id])
+  end
+
+  def unreachable_vm_ids
+    Vm.where(id: load_balancer_vms_dataset.select(:vm_id)).unreachable.select_map(:id)
   end
 
   def kubernetes_api_server?
@@ -64,9 +67,12 @@ class LoadBalancer < Sequel::Model
 
   # The VMs whose addresses the hostname has. Clients of a Kubernetes API server
   # can wait long for a lost node, so only nodes that are up are used for it,
-  # unless none is.
+  # unless none is. A VM without a host has no public address yet, so the others
+  # don't wait for it.
   def dns_vms
     vms = vms_to_dns
+    vms_with_host = vms.select(&:vm_host_id)
+    vms = vms_with_host unless vms_with_host.empty?
     return vms unless vms.size > 1 && kubernetes_api_server?
 
     ids = up_vm_ids
@@ -139,9 +145,11 @@ class LoadBalancer < Sequel::Model
 
   def detach_vm(vm)
     DB.transaction do
-      vm_ports_by_vm_and_state(vm, ["up", "down", "evacuating"]).update(state: "detaching")
+      detached = vm_ports_by_vm_and_state(vm, ["up", "down", "evacuating"]).update(state: "detaching")
       remove_cert_server(vm.id) if cert_enabled
       incr_update_load_balancer
+      # DNS is otherwise rewritten when the VM gets the update
+      incr_rewrite_dns_records if detached > 0 && unreachable_vm_ids.include?(vm.id)
     end
   end
 

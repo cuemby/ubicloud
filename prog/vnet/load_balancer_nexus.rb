@@ -7,7 +7,7 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
   DEFAULT_HEALTH_CHECK_ENDPOINT = "/up"
 
   subject_is :load_balancer
-  frame_accessor :cert
+  frame_accessor :cert, :missed_vm_ids
 
   def self.assemble_with_multiple_ports(private_subnet_id, ports:, name: nil, algorithm: "round_robin",
     health_check_endpoint: DEFAULT_HEALTH_CHECK_ENDPOINT, health_check_interval: 30, health_check_timeout: 15,
@@ -97,6 +97,12 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
       hop_rewrite_dns_records
     end
 
+    if missed_vm_ids
+      # This updates the VMs too. A VM that had no host is not in DNS yet.
+      hop_rewrite_dns_records unless (missed_vm_ids - load_balancer.unreachable_vm_ids).empty?
+      nap 10
+    end
+
     nap 86400
   end
 
@@ -113,7 +119,7 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
   end
 
   label def wait_cert_broadcast
-    reap(nap: 1) do
+    reap_reachable do
       if cert_renewed_set?
         decr_cert_renewed
       end
@@ -127,7 +133,18 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
 
   label def update_vm_load_balancers
     decr_update_load_balancer
+    unreachable_vm_ids = load_balancer.unreachable_vm_ids
+    if !unreachable_vm_ids.empty?
+      self.missed_vm_ids = unreachable_vm_ids
+    elsif missed_vm_ids
+      delete_from_stack("missed_vm_ids")
+    end
+
     load_balancer.vms.each do |vm|
+      # Without a host, there is nothing to connect to, but a VM that is being
+      # detached still has to leave the load balancer.
+      next if vm.vm_host_id && unreachable_vm_ids.include?(vm.id)
+
       bud Prog::Vnet::UpdateLoadBalancerNode, {"subject_id" => vm.id, "load_balancer_id" => load_balancer.id}, :update_load_balancer
     end
 
@@ -135,7 +152,8 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
   end
 
   label def wait_update_vm_load_balancers
-    reap(:wait, nap: 1)
+    cancel_unreachable_updates
+    reap_reachable { hop_wait }
   end
 
   label def destroy
@@ -215,6 +233,30 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
     load_balancer.private_subnet.incr_update_firewall_rules
     load_balancer.incr_update_load_balancer
     hop_wait
+  end
+
+  # A host can be lost while its VMs are being updated, and is only known to be
+  # down some time later.
+  def cancel_unreachable_updates
+    updates = strand.children_dataset.where(prog: "Vnet::UpdateLoadBalancerNode", exitval: nil).all
+      .to_h { [it.stack[0]["subject_id"], it.id] }
+    updates = updates.slice(*(Vm.where(id: updates.keys).on_down_host.select_map(:id) - missed_vm_ids.to_a))
+    return if updates.empty?
+
+    self.missed_vm_ids = missed_vm_ids.to_a + updates.keys
+    # In case a VM was being detached, which its update would have done this for
+    incr_rewrite_dns_records
+    Semaphore.incr(updates.values, "destroy")
+  end
+
+  # Wait for the children, except for changes to the certificate server of VMs
+  # that are unreachable. These children stay, and try again until they succeed.
+  def reap_reachable(&)
+    reap(fallthrough: true, &)
+
+    vm_ids = strand.children_dataset.all.map { it.stack[0]["vm_id"] if it.prog == "Vnet::CertServer" }.uniq
+    yield if Vm.where(id: vm_ids).unreachable.count == vm_ids.size
+    nap 1
   end
 
   def private_dns_zone

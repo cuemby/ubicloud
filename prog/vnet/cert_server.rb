@@ -14,12 +14,14 @@ class Prog::Vnet::CertServer < Prog::Base
   end
 
   label def reshare_certificate
+    nap 5 unless vm.vm_host
     put_cert_to_vm
 
     pop "certificate is reshared"
   end
 
   label def setup_cert_server
+    nap 5 unless vm.vm_host
     vm.vm_host.sshable.cmd("sudo host/bin/setup-cert-server setup :inhost_name", inhost_name:)
     hop_put_certificate
   end
@@ -31,6 +33,7 @@ class Prog::Vnet::CertServer < Prog::Base
   end
 
   label def remove_cert_server
+    pop "vm has no host" unless vm.vm_host
     vm.vm_host.sshable.cmd("sudo host/bin/setup-cert-server stop_and_remove :inhost_name", inhost_name:)
     pop "certificate resources and server are removed"
   end

@@ -164,11 +164,26 @@ and you get the page "No capacity left at ...".
 
 ### When a host is lost
 
-While a whole host is lost, changes to load balancers that have a machine on
-that host are blocked, so new public services of clusters with a node there
-get no address until the host is back. The address of a control plane node on
-that host can also stay in the DNS name of the cluster's API until then, which
-makes some `kubectl` calls slow or fail.
+While a whole host is lost, load balancers that have a machine on it can still
+be changed: the other machines and the DNS name are updated, and new public
+services get their address. The machines on the lost host get the changes they
+missed when it is back. A change that starts before the control plane has
+noticed the loss waits until it has.
+
+The address of a control plane node on the lost host can stay in the DNS name
+of the cluster's API until the next change of that load balancer, which makes
+some `kubectl` calls slow or fail.
+
+These still wait for the host:
+
+- Deleting a load balancer that has a machine on it.
+- The end of removing a machine on it from a load balancer. The machine gets
+  no more connections from the others and leaves the DNS name at once, but
+  stays in the list as detaching.
+- Certificates of the machines on it.
+
+A load balancer also leaves out a machine that waits for room on a host, and
+adds it when it has one.
 
 ### Who can connect to clusters
 
