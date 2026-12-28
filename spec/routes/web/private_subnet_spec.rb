@@ -82,7 +82,7 @@ RSpec.describe Clover, "private subnet" do
 
     describe "create" do
       it "shows the creation form without choices when there are no locations" do
-        expect(Option).to receive(:locations).and_return([]).at_least(:once)
+        Location.dataset.update(visible: false)
         visit "#{project.path}/private-subnet/create"
 
         expect(page.status_code).to eq(200)
