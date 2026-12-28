@@ -85,12 +85,27 @@ class Clover
       paginated_result(dataset, Serializers::KubernetesCluster)
     else
       @kcs = dataset.all
-      if @kcs.empty? && has_project_permission("KubernetesCluster:create")
+      if @kcs.empty? && !kubernetes_offered?
+        view "kubernetes-cluster/unavailable"
+      elsif @kcs.empty? && has_project_permission("KubernetesCluster:create")
         view "kubernetes-cluster/create"
       else
         view "kubernetes-cluster/index"
       end
     end
+  end
+
+  def kubernetes_offered?
+    !Option.kubernetes_locations.empty?
+  end
+
+  # Existing clusters stay reachable even if no location offers Kubernetes anymore.
+  def show_kubernetes?
+    kubernetes_offered? || !@project.kubernetes_clusters_dataset.empty?
+  end
+
+  def kubernetes_cluster_create_template
+    kubernetes_offered? ? "kubernetes-cluster/create" : "kubernetes-cluster/unavailable"
   end
 
   def generate_kubernetes_nodepool_options

@@ -8,14 +8,14 @@ class Clover
 
     r.web do
       r.post true do
-        handle_validation_failure("kubernetes-cluster/create")
+        handle_validation_failure(kubernetes_cluster_create_template)
         check_visible_location
         kubernetes_cluster_post(typecast_params.nonempty_str("name"))
       end
 
       r.get "create" do
         authorize("KubernetesCluster:create", @project)
-        view "kubernetes-cluster/create"
+        view kubernetes_cluster_create_template
       end
     end
   end

@@ -62,7 +62,8 @@
               name: "Kubernetes",
               url: "#{@project.path}/kubernetes-cluster",
               is_active: request.path.start_with?("#{@project.path}/kubernetes-cluster"),
-              icon: "kubernetes"
+              icon: "kubernetes",
+              has_permission: show_kubernetes?
             ) %>
             <%== part(
               "layouts/sidebar/item",

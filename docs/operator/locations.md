@@ -79,6 +79,11 @@ Both are comma separated lists of location names. They do not depend on
 `visible`, so hiding a location does not stop offering PostgreSQL or
 Kubernetes there: remove it from these lists as well.
 
+If no existing location is named in `KUBERNETES_LOCATION_NAMES`, for
+example with `KUBERNETES_LOCATION_NAMES=none`, the console hides Kubernetes
+and its pages say that it is not available. Projects that already have
+clusters can still open them there, but cannot create more.
+
 ## Service virtual machines without IPv4
 
 PostgreSQL servers and the virtual machines that the cloud runs for itself
