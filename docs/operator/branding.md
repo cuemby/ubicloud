@@ -47,7 +47,7 @@ the default.
   is no notice.
 
 For example, a brand with a website, legal pages and a support address, but
-no documentation, sets:
+no documentation, sets these and the [service names](#service-names):
 
 ```
 WEBSITE_URL=https://www.example.com

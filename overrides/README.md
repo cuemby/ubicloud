@@ -22,8 +22,8 @@ OVERRIDE_DIR=overrides bundle exec rspec overrides/spec
 ```
 
 `brand/` holds a neutral placeholder brand: `brand.env` sets the
-branding settings, and the images it points at are served at `/brand` by
-the local lab. See `docs/operator/branding.md`.
+branding settings and the service names, and the images it points at are
+served at `/brand` by the local lab. See `docs/operator/branding.md`.
 
 `billing/` holds a placeholder invoice issuer, `invoice_issuers.yml`, and
 placeholder billing rates for a placeholder location, `billing_rates/`.
