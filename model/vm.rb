@@ -47,6 +47,22 @@ class Vm < Sequel::Model
     def unattached_to_load_balancer(project)
       exclude(Sequel[:vm][:id] => LoadBalancerVm.where(vm_id: project.vms_dataset.select(:id)).select(:vm_id))
     end
+
+    def on_down_host
+      where(vm_host_id: down_host_ids)
+    end
+
+    # VMs that can't get changes at the moment, because their host is known to
+    # be down, or because they have none yet.
+    def unreachable
+      where(Sequel.|({vm_host_id: nil}, {vm_host_id: down_host_ids}))
+    end
+
+    private
+
+    def down_host_ids
+      Strand.where(prog: "Vm::HostNexus", label: VmHost::DOWN_STRAND_LABELS).select(:id)
+    end
   end
 
   plugin ResourceMethods, redacted_columns: :public_key

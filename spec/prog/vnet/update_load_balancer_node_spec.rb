@@ -64,6 +64,22 @@ RSpec.describe Prog::Vnet::UpdateLoadBalancerNode do
   end
 
   describe "#update_load_balancer" do
+    context "when the vm has no host yet" do
+      before { vm.update(vm_host_id: nil) }
+
+      it "has nothing to update" do
+        LoadBalancerVmPort.dataset.update(state: "up")
+        expect { nx.update_load_balancer }.to exit({"msg" => "VM has no host"})
+        expect(LoadBalancerVmPort.count).to eq(2)
+      end
+
+      it "still removes the vm from the load balancer if it is detaching" do
+        LoadBalancerVmPort.dataset.update(state: "detaching")
+        expect { nx.update_load_balancer }.to exit({"msg" => "VM has no host"})
+        expect(lb.load_balancer_vms_dataset).to be_empty
+      end
+    end
+
     context "when no healthy vm exists" do
       it "hops to remove load balancer" do
         LoadBalancerVmPort.dataset.update(state: "down")

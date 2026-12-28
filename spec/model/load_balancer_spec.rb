@@ -237,6 +237,32 @@ RSpec.describe LoadBalancer do
     end
   end
 
+  describe "detach_vm of a VM on a lost host" do
+    it "increments rewrite_dns_records once, as the VM can't get the update that does it" do
+      vmh = create_vm_host
+      Strand.create_with_id(vmh, prog: "Vm::HostNexus", label: "wait")
+      vm1.update(vm_host_id: vmh.id)
+      lb.add_vm(vm1)
+      rewrites = Semaphore.where(strand_id: lb.id, name: "rewrite_dns_records")
+      expect { lb.detach_vm(vm1) }.not_to change(rewrites, :count)
+
+      lb.vm_ports_by_vm(vm1).update(state: "up")
+      vmh.strand.update(label: "unavailable")
+      expect { 2.times { lb.detach_vm(vm1) } }.to change(rewrites, :count).by(1)
+    end
+  end
+
+  describe "dns_vms" do
+    it "leaves out VMs without a host, but never all VMs" do
+      vm2 = create_vm(name: "vm2")
+      [vm1, vm2].each { lb.add_vm(it) }
+      expect(lb.dns_vms.map(&:id)).to contain_exactly(vm1.id, vm2.id)
+
+      vm1.update(vm_host_id: create_vm_host.id)
+      expect(lb.reload.dns_vms.map(&:id)).to eq [vm1.id]
+    end
+  end
+
   describe "remove_vm" do
     let(:ce) {
       dz = DnsZone.create(name: "test-dns-zone", project_id: lb.project_id)
