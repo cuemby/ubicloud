@@ -121,6 +121,23 @@ RSpec.describe Clover, "kubernetes-cluster" do
         expect(KubernetesCluster[name: "test-cluster"]).not_to be_nil
       end
 
+      it "fails if the location has no node image for the version" do
+        images_project = Project.create(name: "images")
+        allow(Config).to receive(:machine_images_service_project_id).and_return(images_project.id)
+        newest, older = Option.selectable_kubernetes_versions
+        create_machine_image_version_metal(project_id: images_project.id, name: Option.kubernetes_node_image_name(older), set_latest_version: true)
+
+        post "/project/#{project.ubid}/location/#{TEST_LOCATION}/kubernetes-cluster/test-cluster", {
+          version: newest,
+          worker_size: "standard-2",
+          worker_nodes: 2,
+          cp_nodes: 1,
+        }.to_json
+
+        expect(last_response).to have_api_error(400, "Validation failed for following fields: version", {"version" => "Kubernetes version \"#{newest}\" is not supported. Available versions: #{older}"})
+        expect(KubernetesCluster[name: "test-cluster"]).to be_nil
+      end
+
       it "fails if project has hit spending cutoff" do
         project.update(cutoff_at: Time.now)
         post "/project/#{project.ubid}/location/#{TEST_LOCATION}/kubernetes-cluster/test-cluster", {
@@ -562,6 +579,24 @@ RSpec.describe Clover, "kubernetes-cluster" do
 
         expect(last_response).to have_api_error(422, "Cluster is not ready to be upgraded")
         expect(kc.reload.version).to eq(original_version)
+      end
+
+      it "returns an error when the location has no node image for the next version" do
+        allow(Config).to receive(:machine_images_service_project_id).and_return(Project.create(name: "images").id)
+        next_version, version = Option.selectable_kubernetes_versions
+        kn = kc.nodepools.first
+        kc.update(version:)
+        kn.update(version: Option.kubernetes_versions[2])
+        kc.strand.update(label: "wait")
+        kn.strand.update(label: "wait")
+
+        post "/project/#{project.ubid}/location/#{kc.display_location}/kubernetes-cluster/#{kc.ubid}/upgrade"
+        expect(last_response).to have_api_error(422, "Version #{next_version} is not available in this location at the moment")
+
+        post "/project/#{project.ubid}/location/#{kc.display_location}/kubernetes-cluster/#{kc.ubid}/nodepool/#{kn.name}/upgrade"
+        expect(last_response).to have_api_error(422, "Version #{version} is not available in this location at the moment")
+        expect(kc.reload.version).to eq version
+        expect(kn.reload.version).to eq Option.kubernetes_versions[2]
       end
 
       it "returns an error when a nodepool is more than two minor versions behind" do

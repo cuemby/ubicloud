@@ -175,7 +175,7 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
       private_hostname = load_balancer.private_hostname
 
       ip_info = []
-      load_balancer.vms_to_dns.each do |vm|
+      load_balancer.dns_vms.each do |vm|
         # Insert IPv4 record if stack is ipv4 or dual, and vm has IPv4
         if load_balancer.ipv4_enabled?
           if vm.ip4_string

@@ -144,6 +144,19 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
       expect(new_vm.boot_image).to eq("kubernetes-#{Option.selectable_kubernetes_versions.first.tr(".", "_")}")
     end
 
+    it "can use the host of the control plane node that it replaces" do
+      allow(Config).to receive(:allow_unspread_servers).and_return(false)
+      host = create_vm_host
+      node.vm.update(vm_host_id: host.id)
+
+      expect { prog.create_node }.to hop("bootstrap_rhizome")
+      expect(KubernetesNode[prog.node_id].vm.strand.stack.first.values_at("exclude_host_ids", "avoid_host_ids")).to eq [[host.id], []]
+
+      refresh_frame(prog, new_values: {"replaced_node_id" => node.id})
+      expect { prog.create_node }.to hop("bootstrap_rhizome")
+      expect(KubernetesNode[prog.node_id].vm.strand.stack.first.values_at("exclude_host_ids", "avoid_host_ids")).to eq [[], [host.id]]
+    end
+
     it "boots worker nodes with the nodepool version image" do
       kubernetes_nodepool.update(version: Option.kubernetes_versions[1])
       refresh_frame(prog, new_values: {"nodepool_id" => kubernetes_nodepool.id})
@@ -414,7 +427,8 @@ RSpec.describe Prog::Kubernetes::ProvisionKubernetesNode do
     let(:session) { Net::SSH::Connection::Session.allocate }
 
     before do
-      allow(kubernetes_cluster.sshable).to receive(:connect).and_return(session)
+      kubernetes_cluster.nodes.each { allow(it.sshable).to receive(:connect).and_return(session) }
+      kubernetes_cluster.functional_nodes.each { allow(it.sshable).to receive(:connect).and_return(session) }
     end
 
     it "hops once the api server answers through the load balancer" do

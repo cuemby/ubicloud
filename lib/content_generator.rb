@@ -194,7 +194,7 @@ module ContentGenerator
       node_price(location, worker_size) * 60 * 672
     end
 
-    def self.version(version)
+    def self.version(_location, version)
       "Kubernetes #{version}"
     end
   end

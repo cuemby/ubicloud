@@ -200,6 +200,70 @@ RSpec.describe Clover, "Kubernetes" do
       end
     end
 
+    describe "with machine images" do
+      let(:images_project) { Project.create(name: "images") }
+
+      before do
+        allow(Config).to receive(:machine_images_service_project_id).and_return(images_project.id)
+      end
+
+      def create_image(version)
+        store = MachineImageStore.first(project_id: images_project.id)
+        create_machine_image_version_metal(project_id: images_project.id, name: Option.kubernetes_node_image_name(version), machine_image_store_id: store&.id, set_latest_version: true)
+      end
+
+      it "only offers versions and locations with a node image" do
+        newest, older = Option.selectable_kubernetes_versions
+        create_image(older)
+
+        visit "#{project.path}/kubernetes-cluster/create"
+        expect(page).to have_content "Kubernetes #{older}"
+        expect(page).to have_no_content "Kubernetes #{newest}"
+        expect(page).to have_field("location", type: "radio", with: Location::HETZNER_FSN1_UBID)
+        expect(page).to have_no_field("location", type: "radio", with: Location::LEASEWEB_WDC02_UBID)
+
+        fill_in "Cluster Name", with: "k8stest"
+        choose option: older
+        choose option: 3
+        find('select#worker_nodes option[value="4"]:not([disabled])').select_option
+        click_button "Create"
+
+        expect(page).to have_flash_notice("'k8stest' will be ready in a few minutes")
+        expect(KubernetesCluster.first(name: "k8stest").version).to eq older
+      end
+
+      it "says that no version has a system image if there is none" do
+        ["", "/create"].each do |path|
+          visit "#{project.path}/kubernetes-cluster#{path}"
+          expect(page.status_code).to eq(200)
+          expect(page).to have_content "No location has a system image for a Kubernetes version at the moment."
+        end
+      end
+
+      it "says that the next version is not available in the location if it has no node image" do
+        version = Option.selectable_kubernetes_versions[1]
+        kc.update(version:)
+        kn = kc.nodepools.first
+        kn.update(version: Option.kubernetes_versions[2])
+        kc.strand.update(label: "wait")
+        kn.strand.update(label: "wait")
+
+        visit "#{project.path}#{kc.path}/settings"
+        expect(page).to have_content "Version #{Option.selectable_kubernetes_versions[0]} is not available in this location at the moment."
+        expect(page).to have_no_button "Upgrade"
+
+        visit "#{project.path}#{kn.path}/settings"
+        expect(page).to have_content "Version #{version} is not available in this location at the moment."
+        expect(page).to have_no_button "Upgrade"
+
+        Option.selectable_kubernetes_versions.each { create_image(it) }
+        page.refresh
+        expect(page).to have_button "Upgrade"
+        visit "#{project.path}#{kc.path}/settings"
+        expect(page).to have_button "Upgrade"
+      end
+    end
+
     describe "create" do
       before do
         kc
@@ -313,6 +377,32 @@ RSpec.describe Clover, "Kubernetes" do
     end
 
     describe "show" do
+      it "says that there is no room while machines can't be placed, and allows to delete the cluster" do
+        message = "There is no room for all machines of this cluster at the moment."
+        vm = assemble_worker_node(kc, "node1").vm
+        vm.update(created_at: Time.now - 120)
+        visit "#{project.path}#{kc.path}/overview"
+        expect(page).to have_no_content message
+
+        vm.incr_waiting_for_capacity
+        page.refresh
+        expect(page).to have_content message
+        expect(page).to have_content "You can also delete the cluster."
+
+        kc.strand.update(label: "wait_upgrade")
+        page.refresh
+        expect(page).to have_content message
+        expect(page).to have_no_content "You can also delete the cluster."
+        kc.strand.update(label: "bootstrap_control_plane_nodes")
+
+        visit "#{project.path}#{kc.path}/settings"
+        within("#kc-delete-#{kc.ubid}") { click_button "Delete" }
+        expect(kc.destroy_set?).to be true
+
+        visit "#{project.path}#{kc.path}/overview"
+        expect(page).to have_no_content message
+      end
+
       it "can show kubernetes cluster details" do
         kc
         visit "#{project.path}/kubernetes-cluster"

@@ -732,6 +732,13 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       expect { nx.start }.to hop("create_unix_user")
     end
 
+    it "passes the hosts to avoid to the allocator" do
+      host_id = VmHost.generate_uuid
+      st.stack = [{"storage_volumes" => storage_volumes, "avoid_host_ids" => [host_id]}]
+      expect(Scheduling::Allocator).to receive(:allocate).with(vm, storage_volumes, hash_including(host_exclusion_filter: [], host_avoidance: [host_id]))
+      expect { nx.start }.to hop("create_unix_user")
+    end
+
     it "allocates with vnuma if the vm was created with it" do
       st.stack = [{"storage_volumes" => storage_volumes, "vnuma" => true}]
       expect(Scheduling::Allocator).to receive(:allocate).with(vm, storage_volumes, hash_including(vnuma: true))

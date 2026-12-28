@@ -685,6 +685,25 @@ RSpec.describe Prog::Kubernetes::KubernetesClusterNexus do
       Strand.create(parent_id: st.id, prog: "Kubernetes::ProvisionKubernetesNode", label: "start", stack: [{}], lease: Time.now + 10)
       expect { nx.wait_upgrade }.to nap(Strand::REAP_NAP)
     end
+
+    it "syncs services while a node is being upgraded" do
+      Strand.create(parent_id: st.id, prog: "Kubernetes::UpgradeKubernetesNode", label: "start", stack: [{}], lease: Time.now + 10)
+      nx.incr_sync_kubernetes_services
+      client = instance_double(Kubernetes::Client)
+      expect(kubernetes_cluster).to receive(:client).and_return(client)
+      expect(client).to receive(:sync_kubernetes_services)
+
+      expect { nx.wait_upgrade }.to nap(Strand::REAP_NAP)
+      expect(kubernetes_cluster.sync_kubernetes_services_set?(cached: false)).to be false
+    end
+
+    it "goes on with the upgrade before it syncs services" do
+      nx.incr_sync_kubernetes_services
+      expect(kubernetes_cluster).not_to receive(:client)
+
+      expect { nx.wait_upgrade }.to hop("upgrade")
+      expect(kubernetes_cluster.sync_kubernetes_services_set?(cached: false)).to be true
+    end
   end
 
   describe "#install_prometheus_rbac" do
@@ -702,7 +721,7 @@ RSpec.describe Prog::Kubernetes::KubernetesClusterNexus do
   end
 
   describe "#install_metrics_server" do
-    let(:sshable) { kubernetes_cluster.cp_vms.first.sshable }
+    let(:sshable) { kubernetes_cluster.sshable }
 
     it "runs install_metrics_server and naps when not started" do
       expect(sshable).to receive(:d_check).with("install_metrics_server").and_return("NotStarted")
@@ -954,7 +973,7 @@ RSpec.describe Prog::Kubernetes::KubernetesClusterNexus do
 
   describe "#sync_kubeconfig" do
     it "generates the kubeconfig and stores it base64-encoded" do
-      sshable = kubernetes_cluster.cp_vms.first.sshable
+      sshable = kubernetes_cluster.sshable
       expect(sshable).to receive(:_cmd).with("kubectl --kubeconfig <(sudo cat /etc/kubernetes/admin.conf) -n kube-system get secret k8s-access -o jsonpath='{.data.token}' | base64 -d", log: false).and_return("mocked_rbac_token")
       expect(sshable).to receive(:_cmd).with("sudo cat /etc/kubernetes/admin.conf", log: false).and_return(<<~YAML)
         users:

@@ -3,7 +3,7 @@
 class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
   subject_is :kubernetes_cluster
 
-  frame_reader :nodepool_id, :machine_image_version_id
+  frame_reader :nodepool_id, :machine_image_version_id, :replaced_node_id
   frame_accessor :node_id, :no_bundler_install
 
   def node
@@ -66,7 +66,7 @@ class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
       storage_volumes = [{encrypted: true, size_gib: storage_size_gib, machine_image_version_id:}.compact]
     end
 
-    boot_image = "kubernetes-#{(kubernetes_nodepool || kubernetes_cluster).version.tr(".", "_")}"
+    boot_image = Option.kubernetes_node_image_name((kubernetes_nodepool || kubernetes_cluster).version)
 
     node = Prog::Kubernetes::KubernetesNodeNexus.assemble(
       Config.kubernetes_service_project_id,
@@ -79,6 +79,7 @@ class Prog::Kubernetes::ProvisionKubernetesNode < Prog::Base
       enable_ip4: kubernetes_cluster.location.service_vm_ipv4,
       kubernetes_cluster_id: kubernetes_cluster.id,
       kubernetes_nodepool_id: kubernetes_nodepool&.id,
+      replaced_node_id:,
     ).subject
     vm = node.vm
 

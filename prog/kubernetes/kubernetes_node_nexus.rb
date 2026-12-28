@@ -3,25 +3,31 @@
 class Prog::Kubernetes::KubernetesNodeNexus < Prog::Base
   subject_is :kubernetes_node
 
-  def self.assemble(project_id, sshable_unix_user:, name:, location_id:, size:, storage_volumes:, boot_image:, enable_ip4:, kubernetes_cluster_id:, kubernetes_nodepool_id: nil)
+  def self.assemble(project_id, sshable_unix_user:, name:, location_id:, size:, storage_volumes:, boot_image:, enable_ip4:, kubernetes_cluster_id:, kubernetes_nodepool_id: nil, replaced_node_id: nil)
     DB.transaction do
       id = KubernetesNode.generate_uuid
       cluster = KubernetesCluster[kubernetes_cluster_id]
 
-      exclude_host_ids = if kubernetes_nodepool_id || Config.allow_unspread_servers
-        []
-      else
-        cluster.cp_vms_dataset
+      exclude_host_ids = avoid_host_ids = []
+      unless kubernetes_nodepool_id || Config.allow_unspread_servers
+        cp_hosts = cluster.cp_vms_dataset
           .exclude(vm_host_id: nil)
           .unordered
-          .distinct
-          .select_map(:vm_host_id)
+          .select_map([Sequel[:kubernetes_node][:id], :vm_host_id])
+
+        # A node that is replaced goes away once its replacement works, so its
+        # host can be used again. Otherwise, a cluster could not be upgraded
+        # without more hosts than it has control plane nodes. Another host is
+        # still better, as the loss of a shared one would take both nodes.
+        replaced, others = cp_hosts.partition { |node_id, _| node_id == replaced_node_id }
+        exclude_host_ids = others.map(&:last).uniq
+        avoid_host_ids = replaced.map(&:last) - exclude_host_ids
       end
 
       vm = Prog::Vm::Nexus.assemble_with_sshable(project_id, sshable_unix_user:, name:, location_id:,
         size:, storage_volumes:, boot_image:, private_subnet_id: cluster.private_subnet_id, enable_ip4:,
         allow_private_subnet_in_other_project: true,
-        exclude_host_ids:).subject
+        exclude_host_ids:, avoid_host_ids:).subject
 
       kubernetes_node = KubernetesNode.create_with_id(id, vm_id: vm.id, kubernetes_cluster_id:, kubernetes_nodepool_id:)
 

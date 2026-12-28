@@ -2,6 +2,17 @@
   <div class="auto-refresh" data-interval="10" hidden></div>
 <% end %>
 
+<% if @kc.display_state != "deleting" && @kc.waiting_for_capacity? %>
+  <div id="kc-no-capacity" class="alert warning">
+    <h3>
+      There is no room for all machines of this cluster at the moment. It continues as soon as there is room.
+      <% if @kc.display_state == "creating" %>
+        You can also delete the cluster.
+      <% end %>
+    </h3>
+  </div>
+<% end %>
+
 <% data = [
   ["ID", @kc.ubid],
   ["Name", @kc.name],

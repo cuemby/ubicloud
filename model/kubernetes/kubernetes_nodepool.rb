@@ -42,6 +42,11 @@ class KubernetesNodepool < Sequel::Model
   end
 
   def available_upgrade_version
+    Option.kubernetes_versions_with_image([next_version].compact, cluster.location_id).first
+  end
+
+  # The version to upgrade to, even if the location has no node image for it.
+  def next_version
     cluster.version if Option.kubernetes_minor_version(version) < Option.kubernetes_minor_version(cluster.version)
   end
 

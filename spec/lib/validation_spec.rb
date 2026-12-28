@@ -829,6 +829,21 @@ RSpec.describe Validation do
         expect { described_class.validate_kubernetes_version(version) }.to raise_error described_class::ValidationFailed
       end
     end
+
+    it "only allows versions that the location has a node image for" do
+      project = Project.create(name: "images")
+      allow(Config).to receive(:machine_images_service_project_id).and_return(project.id)
+      newest, older = Option.selectable_kubernetes_versions
+      expect { described_class.validate_kubernetes_version(newest, Location::HETZNER_FSN1_ID) }.to raise_error(described_class::ValidationFailed) {
+        expect(it.details[:version]).to start_with "No Kubernetes version is available in this location at the moment"
+      }
+
+      create_machine_image_version_metal(project_id: project.id, name: Option.kubernetes_node_image_name(older), set_latest_version: true)
+      expect(described_class.validate_kubernetes_version(older, Location::HETZNER_FSN1_ID)).to be_nil
+      expect { described_class.validate_kubernetes_version(newest, Location::HETZNER_FSN1_ID) }.to raise_error(described_class::ValidationFailed) {
+        expect(it.details[:version]).to end_with "Available versions: #{older}"
+      }
+    end
   end
 
   describe "#validate_kubernetes_location" do

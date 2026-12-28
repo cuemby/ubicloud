@@ -7,7 +7,7 @@ module Scheduling::Allocator
   class HostsBusy < RuntimeError
   end
 
-  def self.allocate(vm, storage_volumes, distinct_storage_devices: false, gpu_count: 0, gpu_device: nil, allocation_state_filter: ["accepting"], host_filter: [], host_exclusion_filter: [], location_filter: [], location_preference: [], server_model_preference: [], family_filter: [], data_center_exclusion_filter: [], os_filter: nil, vnuma: false, keep_ip4: false)
+  def self.allocate(vm, storage_volumes, distinct_storage_devices: false, gpu_count: 0, gpu_device: nil, allocation_state_filter: ["accepting"], host_filter: [], host_exclusion_filter: [], location_filter: [], location_preference: [], server_model_preference: [], family_filter: [], data_center_exclusion_filter: [], os_filter: nil, vnuma: false, keep_ip4: false, host_avoidance: [])
     requires_track_written = storage_volumes.any? { it["track_written"] }
     uses_machine_image = storage_volumes.any? { it["machine_image_version_id"] }
     uses_remote_storage_server = storage_volumes.any? { it["remote_storage_server_id"] }
@@ -53,6 +53,7 @@ module Scheduling::Allocator
       vm.project_id,
       server_model_preference,
       vnuma,
+      host_avoidance,
     )
     allocations = Allocation.ranked_allocations(request)
     fail NoSpaceLeft, "#{vm} no space left on any eligible host" if allocations.empty?
@@ -94,6 +95,7 @@ module Scheduling::Allocator
     :project_id,
     :server_model_preference,
     :vnuma,
+    :host_avoidance,
   ) do
     def initialize(*args)
       super
@@ -101,6 +103,7 @@ module Scheduling::Allocator
       self.diagnostics ||= false
       self.server_model_preference ||= []
       self.vnuma ||= false
+      self.host_avoidance ||= []
     end
 
     # Computes the amount of memory needed for a slice
@@ -504,6 +507,9 @@ module Scheduling::Allocator
 
       # penalty of 10 if server model preference is not honored
       score += 10 unless @request.server_model_preference.empty? || @request.server_model_preference.include?(@candidate_host[:server_model])
+
+      # penalty of 10 for hosts that are only used if no other host has room
+      score += 10 if @request.host_avoidance.include?(@candidate_host[:vm_host_id])
 
       # per-host manual offset, negative to prioritize
       score += @candidate_host[:score_offset]

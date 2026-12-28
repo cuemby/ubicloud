@@ -70,6 +70,11 @@
           <p>
             Nodepool is not ready for upgrade. Please wait for ongoing operations to complete.
           </p>
+        <% elsif @kn.next_version %>
+          <p>
+            This nodepool is on version <strong><%= @kn.version %></strong>. Version
+            <strong><%= @kn.next_version %></strong> is not available in this location at the moment.
+          </p>
         <% elsif @kc.available_upgrade_version %>
           <p>
             Your nodepool is on the cluster version <strong><%= @kn.version %></strong>. A newer kubernetes version

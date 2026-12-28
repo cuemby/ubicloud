@@ -48,6 +48,32 @@ class LoadBalancer < Sequel::Model
     "/location/#{display_location}/load-balancer/#{name}"
   end
 
+  # VMs with a port that passes its health check, on a host that isn't known to
+  # be down. The health checks run on the host, so they stop with it.
+  def up_vm_ids
+    vms_on_down_hosts = Vm.where(vm_host_id: Strand.where(prog: "Vm::HostNexus", label: "unavailable").select(:id))
+    vms_dataset
+      .where(Sequel[:load_balancers_vms][:id] => active_vm_ports_dataset.select(Sequel[:load_balancer_vm_port][:load_balancer_vm_id]))
+      .exclude(Sequel[:vm][:id] => vms_on_down_hosts.select(:id))
+      .select_map(Sequel[:vm][:id])
+  end
+
+  def kubernetes_api_server?
+    !KubernetesCluster.where(api_server_lb_id: id).empty?
+  end
+
+  # The VMs whose addresses the hostname has. Clients of a Kubernetes API server
+  # can wait long for a lost node, so only nodes that are up are used for it,
+  # unless none is.
+  def dns_vms
+    vms = vms_to_dns
+    return vms unless vms.size > 1 && kubernetes_api_server?
+
+    ids = up_vm_ids
+    up_vms = vms.select { ids.include?(it.id) }
+    up_vms.empty? ? vms : up_vms
+  end
+
   def vm_ports_by_vm(vm)
     # Use subquery instead of joins as this is the basis for a dataset that will be used in an UPDATE query
     LoadBalancerVmPort.where(

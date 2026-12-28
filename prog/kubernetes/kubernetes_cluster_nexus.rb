@@ -300,7 +300,17 @@ class Prog::Kubernetes::KubernetesClusterNexus < Prog::Base
   end
 
   label def wait_upgrade
-    reap(:upgrade)
+    reap(:upgrade, fallthrough: true)
+
+    # An upgrade takes minutes per node, too long for new services to wait. This
+    # is after the reap, so that a failure here can't keep the upgrade from
+    # going on.
+    when_sync_kubernetes_services_set? do
+      decr_sync_kubernetes_services
+      kubernetes_cluster.client.sync_kubernetes_services
+    end
+
+    nap Strand::REAP_NAP
   end
 
   label def install_prometheus_rbac
@@ -315,7 +325,7 @@ class Prog::Kubernetes::KubernetesClusterNexus < Prog::Base
   label def install_metrics_server
     decr_install_metrics_server
 
-    vm = kubernetes_cluster.cp_vms.first
+    vm = kubernetes_cluster.management_node.vm
     case vm.sshable.d_check("install_metrics_server")
     when "Succeeded"
       Clog.emit("Metrics server is installed")
