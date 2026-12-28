@@ -56,7 +56,9 @@ firewall, so their exposure depends on the firewall rules they get:
 - DNS server virtual machines are created with SSH open to the world
   unless you pass `restrict_ssh_to_control_plane: true` to
   `Prog::DnsZone::SetupDnsServerVm.assemble`. Pass it. Port 53 must stay
-  open.
+  open for UDP and TCP. This option opens it, but does not change the firewall
+  of a `dns-<location>` subnet that already exists. On bare metal, earlier
+  versions only opened port 22 there, so add the rules for port 53 yourself.
 - The VictoriaMetrics resource sets its firewall to SSH from
   `CONTROL_PLANE_OUTBOUND_CIDRS` and port 8427 from anywhere
   (`VictoriaMetricsResource#set_firewall_rules`). The port is protected by

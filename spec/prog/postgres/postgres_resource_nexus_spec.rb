@@ -1306,12 +1306,26 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
           postgres_resource.update(hostname_version:)
           expect(Config).to receive(config_var).and_return("pg.example.com").at_least(:once)
           dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
+          ubid = postgres_resource.ubid
+          other_ubid = PostgresResource.generate_ubid
+          private_name = {
+            "v2" => ->(name, id) { "private.#{name}.#{id}.pg.example.com" },
+            "v3" => ->(name, id) { "#{name}.#{id}.private.pg.example.com" },
+          }.fetch(hostname_version)
+          names = [postgres_resource.name, "former-name"].flat_map { |name| ["#{name}.#{ubid}.pg.example.com", private_name.call(name, ubid)] }
+          other_names = ["other.pg.example.com", "former-name.#{other_ubid}.pg.example.com", private_name.call("former-name", other_ubid)]
+          (names + other_names).each do |record_name|
+            dns_zone.insert_record(record_name:, type: "A", ttl: 10, data: "10.0.0.1")
+            dns_zone.insert_record(record_name:, type: "AAAA", ttl: 10, data: "::1")
+          end
+          DnsRecord.where(dns_zone_id: dns_zone.id).update(created_at: Time.now - 10)
 
           if hostname_version == "v3"
             cert = Prog::Vnet::CertNexus.assemble("test.postgres.exampe.com", dns_zone.id)
             refresh_frame(nx, new_values: {"current_cert_id" => cert.id})
           end
           expect { nx.wait_children_destroyed }.to exit({"msg" => "postgres resource is deleted"})
+          expect(DnsRecord.where(dns_zone_id: dns_zone.id).where(:tombstoned).distinct.select_map([:name, :type])).to match_array(names.map { "#{it}." }.product(%w[A AAAA]))
           expected_destroy_strands = if hostname_version == "v3"
             [postgres_server.id, cert.id].sort
           else

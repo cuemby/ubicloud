@@ -13,7 +13,8 @@ ingress there.
 ## How it works
 
 Each database hostname has an AAAA record with the address of the database,
-and an A record for each host with a working ingress. The host forwards TCP
+and an A record for each host with a working ingress, or for the public address
+of a [gateway in front of the hosts](#hosts-behind-a-gateway). The host forwards TCP
 ports 5432 and 6432 (PgBouncer) to the ingress on it. The ingress reads the
 hostname at the start of the TLS handshake and connects to the same port of
 that database.
@@ -42,7 +43,9 @@ a rule affects new connections only.
 - A [DNS zone](external-services.md#dns-zones) for the databases. Without one, they
   have no hostname to find them by.
 - Hosts that share their IPv4 address, with TCP ports 5432 and 6432
-  reachable from the internet and not used for anything else.
+  reachable from the internet and not used for anything else. If the hosts
+  have no public IPv4 address of their own, see
+  [Hosts behind a gateway](#hosts-behind-a-gateway).
 - Connections from the control plane (`respirate` and `monitor`) to these
   ports on the hosts, for the health checks.
 - An `ubuntu-noble` image on each of the hosts.
@@ -62,6 +65,7 @@ the location has an ingress. To create databases without one, see
 | `POSTGRES_INGRESS_BINARY_SHA256` | unset | SHA-256 digest of the program, in lower case |
 | `POSTGRES_INGRESS_VM_SIZE` | `burstable-2` | Size of new virtual machines. Burstable sizes need a host that accepts slices |
 | `POSTGRES_INGRESS_MAX_CONNECTIONS_PER_CLIENT` | `500` | Sessions that one client address can have through one ingress |
+| `POSTGRES_INGRESS_PUBLIC_IPV4_ADDRESSES` | empty | Addresses to put in DNS instead of those of the hosts, by location. Only for [hosts behind a gateway](#hosts-behind-a-gateway) |
 
 Restart the control-plane processes after changing them.
 
@@ -89,13 +93,59 @@ Restart the control-plane processes after changing them.
 When the first ingress of a location is ready, its state becomes `healthy`
 and the hostnames of **all databases in the location** change: they get an
 AAAA record if they had none, and their A records have the addresses of the
-hosts. This is also the case for databases that have their own IPv4 address,
+hosts or their gateway. This is also the case for databases that have their own IPv4 address,
 so first check the limits below. Their clients use the new address for new
 connections only.
 
 Create an ingress on at least two hosts, so that one can fail.
 
+## Hosts behind a gateway
+
+By default, the A records have the hosts' own IPv4 addresses. If the hosts are
+behind a gateway, these are inside addresses that clients can't reach. Set the
+public address of the gateway for the location:
+
+```
+POSTGRES_INGRESS_PUBLIC_IPV4_ADDRESSES=<location id>=203.0.113.10
+```
+
+The location id is the UUID in `location.id`. Separate several pairs with
+commas, and repeat the location id to give a location more than one address.
+Locations that are not in the setting keep using the addresses of their
+hosts. The control plane does not start if an id is not a UUID or an address
+is not an IPv4 address, but it does not check that the location exists.
+
+On the gateway:
+
+- **Forward TCP ports 5432 and 6432** of the public address to the same ports
+  of the hosts that have an ingress. Keep the client's source address: the
+  ingress enforces the customer's firewall rules and the connection limit for
+  the address it sees.
+- **Check the health of each host, and stop forwarding to one that fails.**
+  With a public address, DNS can't leave out a failed ingress, so nothing else
+  keeps clients away from it. Check that both ports answer, for example with a
+  TCP connection every few seconds. A check that also sends the PostgreSQL
+  `SSLRequest` message and expects the answer `S` finds an ingress that
+  accepts connections but does not work.
+- **Let the control plane connect to ports 5432 and 6432 of the hosts**, at
+  the hosts' own addresses, not the public one. `respirate` and `monitor` use
+  them for the health checks. Without this, a new ingress never becomes
+  `healthy`, and the databases don't get A records for it.
+
+Existing databases keep their records until they are refreshed. After you
+change the setting and restart the control-plane processes, refresh those of
+the location:
+
+```ruby
+PostgresIngress.in_location("<location id>").first.refresh_databases
+```
+
 ## When an ingress fails
+
+This describes locations without a
+[public address of a gateway](#hosts-behind-a-gateway). With one, the A records
+always have that address while the location has an ingress that finished its
+setup. The states and the page are the same.
 
 The control plane connects to each ingress over the same address as clients
 do, every few seconds. After three failures, the ingress gets the state
@@ -141,7 +191,8 @@ PostgresIngress["<ubid>"].incr_destroy
 
 Its address is removed from DNS a minute before the virtual machine is
 destroyed. After the last ingress of a location is removed, the A records
-have the databases' own IPv4 addresses again, if they have one.
+have the databases' own IPv4 addresses again, if they have one. If the hosts
+are behind a gateway, stop forwarding to the host first.
 
 ## Limits
 

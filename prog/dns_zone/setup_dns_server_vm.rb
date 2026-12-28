@@ -26,6 +26,10 @@ class Prog::DnsZone::SetupDnsServerVm < Prog::Base
         unless subnet
           firewall = Firewall.create(name: subnet_name, location_id:, project_id: project.id)
           Config.control_plane_outbound_cidrs.each { firewall.add_firewall_rule(cidr: it, port_range: 22..22) }
+          # On AWS and GCP, the start label opens port 53 with a separate firewall.
+          if location.metal?
+            ["0.0.0.0/0", "::/0"].product(["udp", "tcp"]) { |cidr, protocol| firewall.add_firewall_rule(cidr:, port_range: 53..53, protocol:) }
+          end
           subnet = Prog::Vnet::SubnetNexus.assemble(project.id, name: subnet_name, location_id:, firewall_id: firewall.id).subject
         end
         subnet.id

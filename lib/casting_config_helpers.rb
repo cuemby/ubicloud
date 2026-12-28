@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "base64"
+require "resolv"
 
 # Adapted from https://github.com/interagent/pliny/blob/fcc8f3b103ec5296bd754898fdefeb2fda2ab292/lib/pliny/config_helpers.rb
 #
@@ -84,6 +85,21 @@ module CastingConfigHelpers
   def array(method = nil)
     ->(v) do
       v&.split(",")&.map { |a| cast(a, method) }
+    end
+  end
+
+  # Comma separated pairs of a UUID and an IPv4 address. A UUID can have more
+  # than one address.
+  # override :addresses, "", ipv4_addresses_by_uuid
+  # => {"caa7a807-36c5-8420-a75c-f906839dad71" => ["203.0.113.1", "203.0.113.2"]}
+  def ipv4_addresses_by_uuid
+    ->(v) do
+      pairs = v.split(",").map do |pair|
+        id, _, address = pair.partition("=")
+        raise "invalid IPv4 address #{address.inspect} in #{pair.inspect}" unless Resolv::IPv4::Regex.match?(address)
+        [cast(id.downcase, uuid), address]
+      end
+      pairs.group_by(&:first).transform_values { |group| group.map(&:last).uniq.sort }
     end
   end
 

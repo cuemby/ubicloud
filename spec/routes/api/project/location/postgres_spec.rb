@@ -184,7 +184,7 @@ RSpec.describe Clover, "postgres" do
           ha_type: "sync",
         }.to_json
 
-        expect(last_response).to have_api_error(400, "Validation failed for following fields: location", {"location" => "Invalid location. Available options: eu-central-h1, us-east-1, us-east-a2, us-west-2"})
+        expect(last_response).to have_api_error(400, "Validation failed for following fields: location", {"location" => "Invalid location. Available options: eu-central-h1, us-east-a2"})
       end
 
       it "location not exist" do
@@ -357,6 +357,18 @@ RSpec.describe Clover, "postgres" do
         }.to_json
 
         expect(last_response.status).to eq(200)
+      end
+
+      it "updates a database in a location that is not offered for new ones anymore" do
+        pg
+        expect(Config).to receive(:postgres_location_names).and_return([]).at_least(:once)
+
+        post "/project/#{project.ubid}/location/#{pg.display_location}/postgres/new-pg", {size: "standard-2", storage_size: 128}.to_json
+        expect(last_response).to have_api_error(400, "Validation failed for following fields: location")
+
+        patch "/project/#{project.ubid}/location/#{pg.display_location}/postgres/#{pg.name}", {size: "standard-4"}.to_json
+        expect(last_response.status).to eq(200)
+        expect(pg.reload.target_vm_size).to eq("standard-4")
       end
 
       it "does not log scale or high availability changes if the configuration is unchanged" do

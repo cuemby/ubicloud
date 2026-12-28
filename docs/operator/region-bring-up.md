@@ -277,8 +277,9 @@ Notes, each from the code:
   virtual machines to a server one at a time and wait for each to finish.
 - Service virtual machines are created with an `ubuntu-noble` image
   (`prog/dns_zone/setup_dns_server_vm.rb`,
-  `prog/victoria_metrics/victoria_metrics_server_nexus.rb`). Download it to
-  at least one host in the location first.
+  `prog/victoria_metrics/victoria_metrics_server_nexus.rb`), except MinIO,
+  which needs `ubuntu-jammy` (`prog/minio/minio_server_nexus.rb`). Download
+  them to at least one host in the location first.
 - Service virtual machines get a public IPv4 address, so their hosts need
   routed IPv4 subnets. If yours have none, turn this off for the location
   before you create any service; see

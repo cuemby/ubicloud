@@ -552,7 +552,9 @@ module Validation
   end
 
   def self.validate_from_option_tree(option_tree, option_parents, params)
-    params.sort_by { |k, _| option_parents[k].count }.each do |key, value|
+    # An option has no parents entry if there are no values for its parents, whose
+    # check then fails first.
+    params.sort_by { |k, _| option_parents[k]&.count || params.count }.each do |key, value|
       parents = option_parents[key]
       subtree = option_tree
 

@@ -85,11 +85,11 @@ RSpec.describe Location do
   end
 
   describe ".postgres_locations" do
-    it "without arg returns metal and AWS public locations but no GCP" do
+    it "without arg returns metal public locations but no AWS or GCP" do
       names = described_class.postgres_locations.map(&:name)
 
       expect(names).to include("hetzner-fsn1", "leaseweb-wdc02")
-      expect(names).to include("us-east-1", "us-west-2")
+      expect(names).not_to include("us-east-1", "us-west-2")
       expect(names).not_to include("gcp-us-central1")
       expect(names).not_to include("github-runners")
     end
@@ -102,14 +102,14 @@ RSpec.describe Location do
 
     it "with empty array arg behaves like nil (still no GCP)" do
       names = described_class.postgres_locations([]).map(&:name)
-      expect(names).to include("hetzner-fsn1", "leaseweb-wdc02", "us-east-1", "us-west-2")
+      expect(names).to include("hetzner-fsn1", "leaseweb-wdc02")
       expect(names).not_to include("gcp-us-central1")
     end
 
     it "with array containing a GCP region name includes that GCP region" do
       names = described_class.postgres_locations(["gcp-us-central1"]).map(&:name)
       expect(names).to include("gcp-us-central1")
-      expect(names).to include("hetzner-fsn1", "leaseweb-wdc02", "us-east-1", "us-west-2")
+      expect(names).to include("hetzner-fsn1", "leaseweb-wdc02")
     end
 
     it "excludes BYOC GCP locations even when their name is in the array" do
@@ -134,16 +134,19 @@ RSpec.describe Location do
     it "includes the metal locations named by POSTGRES_LOCATION_NAMES" do
       allow(Config).to receive(:postgres_location_names).and_return(["hetzner-hel1"])
       names = described_class.postgres_locations.map(&:name)
-      expect(names).to include("hetzner-hel1", "us-east-1", "us-west-2")
+      expect(names).to include("hetzner-hel1")
       expect(names).not_to include("hetzner-fsn1", "leaseweb-wdc02")
     end
 
-    it "includes AWS public locations regardless of array (bypass preserved)" do
+    it "includes AWS public locations only if they are visible, regardless of array" do
       expect(described_class[name: "us-east-1"].visible).to be(false)
-      names_nil = described_class.postgres_locations.map(&:name)
-      names_empty = described_class.postgres_locations([]).map(&:name)
-      names_with_gcp = described_class.postgres_locations(["gcp-us-central1"]).map(&:name)
-      expect([names_nil, names_empty, names_with_gcp]).to all(include("us-east-1", "us-west-2"))
+      described_class.set_public_visibility(["us-west-2"], visible: true)
+
+      [nil, [], ["gcp-us-central1"], ["us-east-1"]].each do |arg|
+        names = described_class.postgres_locations(arg).map(&:name)
+        expect(names).to include("us-west-2")
+        expect(names).not_to include("us-east-1")
+      end
     end
   end
 

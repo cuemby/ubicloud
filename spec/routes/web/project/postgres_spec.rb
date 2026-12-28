@@ -211,6 +211,36 @@ RSpec.describe Clover, "postgres" do
         expect(pg.target_storage_size_gib).to eq(118)
       end
 
+      it "offers AWS only if one of its locations is visible or the project has its own" do
+        visit "#{project.path}/postgres/create"
+        expect(page).to have_content "Germany"
+        expect(page).to have_no_content "AWS"
+
+        Location.set_public_visibility(["us-east-1"], visible: true)
+        visit "#{project.path}/postgres/create"
+        expect(page).to have_content "Virginia, US (AWS)"
+        expect(page).to have_no_content "Oregon, US (AWS)"
+        expect(page).to have_content "Your Own AWS Account"
+
+        Location.set_public_visibility(["us-east-1"], visible: false)
+        create_private_location(project:)
+        visit "#{project.path}/postgres/create"
+        expect(page).to have_content "Your Own AWS Account"
+      end
+
+      it "shows a form without options and an error if no location offers PostgreSQL" do
+        expect(Config).to receive(:postgres_location_names).and_return([]).at_least(:once)
+        visit "#{project.path}/postgres/create"
+        expect(page.title).to eq("Ubicloud - Create PostgreSQL Database")
+        expect(page).to have_no_css("input[name=location], input[name=size]", visible: :all)
+
+        fill_in "Name", with: "new-pg-db"
+        page.driver.browser.dom.at_css("#creation-form") << "<input type='hidden' name='size' value='standard-2'>"
+        click_button "Create"
+        expect(page).to have_flash_error("Validation failed for following fields: location")
+        expect(PostgresResource.count).to eq(0)
+      end
+
       it "pre-selects the default version rather than the newest one offered" do
         visit "#{project.path}/postgres/create"
 

@@ -270,6 +270,10 @@ module Config
   optional :postgres_ingress_binary_url, string
   optional :postgres_ingress_binary_sha256, match?(/\A[0-9a-f]{64}\z/)
   override :postgres_ingress_max_connections_per_client, 500, int
+  # The IPv4 addresses to publish in DNS for a location instead of those of its
+  # hosts, if the hosts are behind a gateway that forwards the ports of the
+  # ingress to them: "<location id>=<address>,..."
+  override :postgres_ingress_public_ipv4_addresses, "", ipv4_addresses_by_uuid
 
   # Logging
   optional :database_logger_level, string

@@ -163,10 +163,12 @@ class Clover
     end
   end
 
-  def validate_postgres_input(name, postgres_params)
+  # Databases can be changed in a location that isn't offered for new ones, so
+  # pass the location for an existing database.
+  def validate_postgres_input(name, postgres_params, location: nil)
     Validation.validate_name(name)
 
-    option_tree, option_parents = PostgresResource.generate_postgres_options(@project)
+    option_tree, option_parents = PostgresResource.generate_postgres_options(@project, location:)
 
     begin
       Validation.validate_from_option_tree(option_tree, option_parents, postgres_params)

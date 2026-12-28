@@ -41,6 +41,8 @@ class OptionTreeGenerator
 
   def self.generate_allowed_options(name, option_tree, parents)
     allowed_options = []
+    # Without any values for its parents, an option has no path in the tree.
+    return allowed_options unless parents[name]
 
     traverse = lambda do |tree, path_to_follow, current_path|
       if path_to_follow.empty?

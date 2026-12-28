@@ -40,6 +40,20 @@ RSpec.describe PostgresIngress do
       create_postgres_ingress(address: "128.0.0.3", state: "draining")
       expect(described_class.public_ipv4_addresses(location_id)).to eq ["128.0.0.1", "128.0.0.2"]
     end
+
+    it "has the configured addresses instead, only for their location and while it has an ingress" do
+      allow(Config).to receive(:postgres_ingress_public_ipv4_addresses).and_return({location_id => ["203.0.113.1", "203.0.113.2"]})
+      expect(described_class.public_ipv4_addresses(location_id)).to eq []
+      postgres_ingress
+      expect(described_class.public_ipv4_addresses(location_id)).to eq []
+
+      create_postgres_ingress(address: "128.0.0.5", state: "healthy", location_id: other_location_id)
+      %w[healthy unhealthy].each do |state|
+        postgres_ingress.update(state:)
+        expect(described_class.public_ipv4_addresses(location_id)).to eq ["203.0.113.1", "203.0.113.2"]
+        expect(described_class.public_ipv4_addresses(other_location_id)).to eq ["128.0.0.5"]
+      end
+    end
   end
 
   it ".database_client_cidrs has the IPv6 addresses of VMs that were placed" do
