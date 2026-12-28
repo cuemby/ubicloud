@@ -152,6 +152,14 @@ reachable over IPv6: the control plane's S3 library can't use a bare IPv6
 address such as `http://[2001:db8::1]:9000`. With one, images can be made but
 never deleted.
 
+Each bucket of a machine image store also needs a DNS name of its own. Hosts
+write images to `<bucket>.<endpoint host>`, so for the bucket `images` at
+`https://store.example.com`, the name `images.store.example.com` must resolve
+to the store, and an HTTPS certificate must be valid for it. Large providers
+do this for you. With your own MinIO, add the DNS record and set
+`MINIO_DOMAIN` to the endpoint's host name, or it takes the bucket's name for
+a part of the object's key.
+
 ### Boot images
 
 In production the control plane builds a presigned, one-hour download
