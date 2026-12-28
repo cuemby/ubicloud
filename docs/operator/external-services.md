@@ -36,6 +36,8 @@ zone; that part is outside the control plane.
 
 The defaults are names the upstream project controls. A control
 plane that leaves them as they are will try to use names it does not own.
+With [its own brand](branding.md#service-names), a control plane refuses
+to start until the names that have a default are set.
 Set every one you use, and create the zone in the matching service
 project (`DNS_SERVICE_PROJECT_ID`, `POSTGRES_SERVICE_PROJECT_ID`,
 `MINIO_SERVICE_PROJECT_ID`, and so on).

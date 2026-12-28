@@ -25,10 +25,12 @@ delete_perm = has_permission?("LoadBalancer:delete", @lb) %>
                   enable it, toggle the switch.
                 </p>
 
-                <p>
-                  Learn more about <%= Config.product_name %> SSL certificates in the
-                  <a href="<%= Config.docs_url %>/networking/load-balancer#ssl-certificates" target="_blank">documentation</a>.
-                </p>
+                <% unless Config.docs_url.empty? %>
+                  <p>
+                    Learn more about <%= Config.product_name %> SSL certificates in the
+                    <a href="<%= Config.docs_url %>/networking/load-balancer#ssl-certificates" target="_blank">documentation</a>.
+                  </p>
+                <% end %>
               </div>
             </div>
 

@@ -98,13 +98,13 @@ cards = [
     "Documentation",
     "Learn more about our managed services and detailed architecture by exploring our documentation.",
     Config.docs_url,
-    true
+    !Config.docs_url.empty?
   ],
   [
     "hero-envelope",
     "Get Support",
     "If you need any help with #{Config.product_name}, reach out to our support team for help at #{Config.support_email}.",
-    Config.support_url,
+    Config.support_url.empty? ? "mailto:#{Config.support_email}" : Config.support_url,
     true
   ]
 ].select(&check_perms) %>

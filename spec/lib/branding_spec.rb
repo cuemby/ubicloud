@@ -18,6 +18,24 @@ RSpec.describe Branding do
     end
   end
 
+  describe ".service_names_error" do
+    it "is nil with the default brand settings" do
+      expect(described_class.service_names_error).to be_nil
+    end
+
+    it "names the settings that are left at Ubicloud's names in a control plane with its own brand" do
+      allow(Config).to receive_messages(product_name: "Example Cloud", minio_host_name: "minio.example.com", inference_dns_zone: "notubicloud.com")
+      expect(described_class.service_names_error).to end_with(
+        "set POSTGRES_SERVICE_HOSTNAME, POSTGRES_SERVICE_HOSTNAME_V3, VICTORIA_METRICS_HOST_NAME, PARSEABLE_HOST_NAME to names of your own",
+      )
+    end
+
+    it "is nil when the brand sets every name" do
+      allow(Config).to receive_messages(product_name: "Example Cloud", **described_class::SERVICE_NAMES.to_h { [it, "#{it}.example.com"] })
+      expect(described_class.service_names_error).to be_nil
+    end
+  end
+
   describe ".favicon_type" do
     it "is image/x-icon for an .ico file" do
       expect(described_class.favicon_type).to eq("image/x-icon")

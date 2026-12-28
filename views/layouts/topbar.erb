@@ -12,13 +12,17 @@
   </a>
 
   <nav>
-    <a href="<%= Config.docs_url %>/overview?ref=console" target="_blank" title="Documentation">
-      <%== part("components/icon", name: "hero-information-circle") %>
-    </a>
+    <% unless Config.docs_url.empty? %>
+      <a href="<%= Config.docs_url %>/overview?ref=console" target="_blank" title="Documentation">
+        <%== part("components/icon", name: "hero-information-circle") %>
+      </a>
+    <% end %>
 
-    <a href="<%= Config.changelog_url %>" target="_blank" title="Changelog">
-      <%== part("components/icon", name: "hero-megaphone") %>
-    </a>
+    <% unless Config.changelog_url.empty? %>
+      <a href="<%= Config.changelog_url %>" target="_blank" title="Changelog">
+        <%== part("components/icon", name: "hero-megaphone") %>
+      </a>
+    <% end %>
 
     <% if Config.show_source_code_link %>
       <a href="<%= Branding.source_code_link %>" target="_blank" title="<%= Branding.source_code_label %>">

@@ -20,14 +20,15 @@
   ]
 ) %>
 
-<% byoc_description_html, additional_element_html = if @project.get_ff_private_locations
+<% aws_page = "#{h(Config.website_url)}/postgresql-on-aws-high-iops" unless Config.website_url.empty?
+  byoc_description_html, additional_element_html = if @project.get_ff_private_locations
     [
-      "<p><a href='#{h(Config.website_url)}/postgresql-on-aws-high-iops'>Learn more</a> about running #{h(Config.product_name)} Postgres on AWS, including in your own account with Bring-Your-Own-Cloud.</p>",
+      aws_page ? "<p><a href='#{aws_page}'>Learn more</a> about running #{h(Config.product_name)} Postgres on AWS, including in your own account with Bring-Your-Own-Cloud.</p>" : "<p>You can also run #{h(Config.product_name)} Postgres in your own AWS account with Bring-Your-Own-Cloud.</p>",
       "<label class=\"form_flavor form_flavor_standard\"><a href=\"#{@project.path}/private-location/create\">+ Create a new region (BYOC)</a></label>"
     ]
   elsif offers_aws
     [
-      "<p>To run #{h(Config.product_name)} Postgres in your own AWS account using <a href='#{h(Config.website_url)}/postgresql-on-aws-high-iops'>BYOC (AWS)</a>, email us at <a href='mailto:#{h(Config.support_email)}'>#{h(Config.support_email)}</a></p>",
+      "<p>To run #{h(Config.product_name)} Postgres in your own AWS account using #{aws_page ? "<a href='#{aws_page}'>BYOC (AWS)</a>" : "BYOC (AWS)"}, email us at <a href='mailto:#{h(Config.support_email)}'>#{h(Config.support_email)}</a></p>",
       "<label class=\"form_flavor form_flavor_standard byoc\"><input type='radio' name='byoc' value='byoc' disabled><span>Your Own AWS Account</span></label>"
     ]
   end

@@ -32,6 +32,28 @@ module Branding
     DEFAULT_BRAND.any? { |key, value| Config.public_send(key) != value }
   end
 
+  # Settings in config.rb whose defaults are names below Ubicloud's domains.
+  SERVICE_NAMES = %i[
+    postgres_service_hostname
+    postgres_service_hostname_v3
+    minio_host_name
+    victoria_metrics_host_name
+    parseable_host_name
+    inference_dns_zone
+  ].freeze
+
+  # Why the control plane must not start, or nil. With its own brand, it must
+  # not give databases and other services names below Ubicloud's domains.
+  def self.service_names_error
+    return unless custom?
+
+    names = SERVICE_NAMES.select { /(\A|\.)ubicloud\.(com|app)\.?\z/i.match?(Config.public_send(it)) }
+    return if names.empty?
+
+    "The brand is not the default, but these settings name services below Ubicloud's domains: " \
+      "set #{names.map { it.to_s.upcase }.join(", ")} to names of your own"
+  end
+
   def self.favicon_type
     ext = File.extname(Config.favicon_path).downcase
     FAVICON_TYPES.fetch(ext) { Rack::Mime.mime_type(ext) }
