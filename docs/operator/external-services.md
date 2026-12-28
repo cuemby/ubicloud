@@ -143,7 +143,13 @@ the per-database buckets in the MinIO clusters it runs itself.
 | **Archive of deleted records** | `DELETED_RECORD_ARCHIVE_BUCKET`, `_ENDPOINT`, `_ACCESS_KEY`, `_SECRET_KEY` (cleared), `DELETED_RECORD_ARCHIVE_WINDOW_SECONDS` (3600) | See below |
 | **Console audit trail** | `PRY_AUDIT_BUCKET`, `PRY_AUDIT_REGION`, `PRY_AUDIT_ENDPOINT`, `PRY_AUDIT_ACCESS_KEY`, `PRY_AUDIT_SECRET_KEY` (cleared), `PRY_AUDIT_RETENTION_YEARS` (6) | `bin/pry` refuses to start in production without this bucket or `OTEL_EXPORTER_OTLP_ENDPOINT`. See [Hardening](hardening.md#audit-logs) |
 | GitHub Actions cache | `GITHUB_CACHE_BLOB_STORAGE_ENDPOINT`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY`, `_ACCOUNT_ID`, `_API_KEY`, `GITHUB_CACHE_BLOB_STORAGE_USE_ACCOUNT_TOKEN` | Only for the runners feature; not covered here |
+| Machine images | none: a `MachineImageStore` row for each project and location, with the endpoint, region, bucket and keys | Machine images cannot be created. The endpoint needs a DNS name, see below |
 | Customer PostgreSQL backups | none: the control plane's own MinIO cluster in each location | See [Backup and restore](backup-and-restore.md#customer-postgresql-databases) |
+
+The endpoint of a machine image store must have a DNS name if it is only
+reachable over IPv6: the control plane's S3 library can't use a bare IPv6
+address such as `http://[2001:db8::1]:9000`. With one, images can be made but
+never deleted.
 
 ### Boot images
 

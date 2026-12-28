@@ -2599,9 +2599,11 @@ RSpec.describe PostgresResource do
       expect(names).not_to include("gcp-us-central1")
     end
 
-    it "includes AWS public regions regardless of visible_postgres_locations" do
+    it "includes only the AWS public regions that are visible" do
+      Location.set_public_visibility(["us-west-2"], visible: true)
       names = described_class.postgres_locations(project).map(&:name)
-      expect(names).to include("us-east-1", "us-west-2")
+      expect(names).to include("us-west-2")
+      expect(names).not_to include("us-east-1")
     end
 
     it "still appends project's own BYOC locations" do

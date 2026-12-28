@@ -50,7 +50,10 @@ class PostgresIngress < Sequel::Model
       .group_by(&:state)
     # If all of them seem to have failed, it can also be the control plane that
     # has no connection, so don't take the databases offline.
-    (by_state["healthy"] || by_state["unhealthy"] || []).map { it.vm_host.shared_ipv4_address }.sort
+    in_dns = by_state["healthy"] || by_state["unhealthy"]
+    return [] unless in_dns
+
+    Config.postgres_ingress_public_ipv4_addresses[location_id] || in_dns.map { it.vm_host.shared_ipv4_address }.sort
   end
 
   # The addresses that the ingresses of the location connect to databases from.

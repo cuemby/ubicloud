@@ -72,12 +72,18 @@ locations, set by name:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `POSTGRES_LOCATION_NAMES` | `hetzner-fsn1,leaseweb-wdc02` | Public bare metal locations offering PostgreSQL. AWS regions, and GCP regions a project may see, are added to these |
+| `POSTGRES_LOCATION_NAMES` | `hetzner-fsn1,leaseweb-wdc02` | Public bare metal locations offering PostgreSQL. Visible AWS regions, and GCP regions a project may see, are added to these |
 | `KUBERNETES_LOCATION_NAMES` | `hetzner-fsn1,leaseweb-wdc02` | Locations offering Kubernetes clusters |
 
 Both are comma separated lists of location names. They do not depend on
-`visible`, so hiding a location does not stop offering PostgreSQL or
-Kubernetes there: remove it from these lists as well.
+`visible`, so hiding a bare metal location does not stop offering PostgreSQL
+or Kubernetes there: remove it from these lists as well. Existing databases
+stay, and can still be resized.
+
+AWS regions are different: they offer PostgreSQL if they are visible. The
+migrations create `us-east-1` and `us-west-2` hidden. If you use AWS, show
+them with [`show_locations`](#hiding-seeded-locations). Visible regions are
+offered for virtual machines too.
 
 If no existing location is named in `KUBERNETES_LOCATION_NAMES`, for
 example with `KUBERNETES_LOCATION_NAMES=none`, the console hides Kubernetes

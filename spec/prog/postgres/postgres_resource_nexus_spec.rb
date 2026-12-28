@@ -1306,12 +1306,19 @@ RSpec.describe Prog::Postgres::PostgresResourceNexus do
           postgres_resource.update(hostname_version:)
           expect(Config).to receive(config_var).and_return("pg.example.com").at_least(:once)
           dns_zone = DnsZone.create(project_id: postgres_project.id, name: "pg.example.com")
+          [postgres_resource.hostname, postgres_resource.private_hostname, "other.pg.example.com"].each do |record_name|
+            dns_zone.insert_record(record_name:, type: "A", ttl: 10, data: "10.0.0.1")
+            dns_zone.insert_record(record_name:, type: "AAAA", ttl: 10, data: "::1")
+          end
+          DnsRecord.where(dns_zone_id: dns_zone.id).update(created_at: Time.now - 10)
 
           if hostname_version == "v3"
             cert = Prog::Vnet::CertNexus.assemble("test.postgres.exampe.com", dns_zone.id)
             refresh_frame(nx, new_values: {"current_cert_id" => cert.id})
           end
+          names = [postgres_resource.hostname, postgres_resource.private_hostname].map { "#{it}." }
           expect { nx.wait_children_destroyed }.to exit({"msg" => "postgres resource is deleted"})
+          expect(DnsRecord.where(dns_zone_id: dns_zone.id).where(:tombstoned).select_map([:name, :type])).to match_array(names.product(%w[A AAAA]))
           expected_destroy_strands = if hostname_version == "v3"
             [postgres_server.id, cert.id].sort
           else

@@ -37,9 +37,11 @@ class Location < Sequel::Model
     end
   end
 
+  # The public locations that offer PostgreSQL. AWS locations are only offered if
+  # they are visible.
   def self.postgres_locations(visible_gcp_names = nil)
     where(project_id: nil, name: Config.postgres_location_names)
-      .or(provider: "aws", project_id: nil)
+      .or(provider: "aws", project_id: nil, visible: true)
       .or(provider: "gcp", project_id: nil, name: visible_gcp_names || [])
       .order(:display_name)
       .all

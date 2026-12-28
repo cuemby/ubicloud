@@ -116,6 +116,17 @@ RSpec.describe Prog::DnsZone::SetupDnsServerVm do
       expect(rules.map { it.cidr.to_s }.sort).to eq Config.control_plane_outbound_cidrs.sort
     end
 
+    it "also opens port 53 to everyone in the dedicated dns subnet of a metal location" do
+      described_class.assemble(ds, restrict_ssh_to_control_plane: true)
+
+      firewall = Vm.first.user_nic.private_subnet.firewalls.first
+      rules = firewall.firewall_rules.map { [it.port_range.begin, it.port_range.end - 1, it.protocol, it.cidr.to_s] }
+      expect(rules).to match_array(
+        Config.control_plane_outbound_cidrs.map { [22, 22, "tcp", it] } +
+        ["0.0.0.0/0", "::/0"].product(["udp", "tcp"]).map { |cidr, protocol| [53, 53, protocol, cidr] },
+      )
+    end
+
     it "reuses an existing dns subnet without touching its firewall rules" do
       subnet = Prog::Vnet::SubnetNexus.assemble(project.id, name: "dns-gcp-us-central1", location_id: gcp_location.id).subject
 

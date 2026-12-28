@@ -61,6 +61,29 @@ RSpec.describe Config do
     end
   end
 
+  it "ipv4_addresses_by_uuid groups the addresses by UUID" do
+    id1 = SecureRandom.uuid
+    id2 = SecureRandom.uuid
+    described_class.class_eval do
+      override :test_no_addresses, "", ipv4_addresses_by_uuid
+      override :test_addresses, "#{id1}=203.0.113.2,#{id2}=198.51.100.1,#{id1.upcase}=203.0.113.1,#{id1}=203.0.113.2", ipv4_addresses_by_uuid
+    end
+    expect(described_class.test_no_addresses).to eq({})
+    expect(described_class.test_addresses).to eq({id1 => ["203.0.113.1", "203.0.113.2"], id2 => ["198.51.100.1"]})
+  end
+
+  it "ipv4_addresses_by_uuid rejects values that are not a UUID and an IPv4 address" do
+    id = SecureRandom.uuid
+    cast = described_class.ipv4_addresses_by_uuid
+
+    ["2001:db8::1", "203.0.113.256", "203.0.113.0/24", "203.0.113", "example.com", " 203.0.113.1", "203.0.113.1\n", ""].each do |address|
+      expect { cast.call("#{id}=203.0.113.1,#{id}=#{address}") }.to raise_error(RuntimeError, "invalid IPv4 address #{address.inspect} in #{"#{id}=#{address}".inspect}")
+    end
+    expect { cast.call(id) }.to raise_error(RuntimeError, "invalid IPv4 address \"\" in #{id.inspect}")
+    expect { cast.call("203.0.113.1") }.to raise_error(RuntimeError, /invalid IPv4 address/)
+    expect { cast.call("hetzner-fsn1=203.0.113.1") }.to raise_error(RuntimeError, "invalid uuid hetzner-fsn1")
+  end
+
   it "ignores LoadError when .env.rb is not present" do
     main = TOPLEVEL_BINDING.eval("self")
     expect(main).to receive(:require_relative).with("lib/casting_config_helpers")
