@@ -19,7 +19,7 @@ code.
 
 | Requirement | Detail |
 | --- | --- |
-| PostgreSQL version | 17. The demo setup (`demo/docker-compose.yml`) runs 17.6 and the continuous integration workflows install 17 (`.github/actions/setup-clover/setup-postgres.sh`). The repository does not state a minimum; other versions are not tested here |
+| PostgreSQL version | 17 or 18. The demo setup (`demo/docker-compose.yml`) runs 17.6 and the continuous integration workflows install 18 (`.github/actions/setup-clover/setup-postgres.sh`). The repository does not state a minimum; other versions are not tested here |
 | Extensions | `citext` and `btree_gist`, created by a superuser before the first migration. The migrations use `citext` columns and GiST indexes (for example `migrate/20230805_billing_records.rb`) but never create the extensions; `demo/init_db.sh` does |
 | Roles | The login role in `CLOVER_DATABASE_URL`, and a second role with the same name plus `_password` (for `clover`: `clover_password`). Both log in, with the same password, because the migration task reaches the second one by changing only the user name in the connection options (`bin/rake-task-runner`) |
 | Privileges | Both roles need `CREATE` on the `public` schema for the first migration, as in `demo/init_db.sh`. After that the main role needs ordinary read and write access to its own tables |

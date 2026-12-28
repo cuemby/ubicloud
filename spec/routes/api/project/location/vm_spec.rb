@@ -368,7 +368,7 @@ RSpec.describe Clover, "vm" do
 
         expect(last_response.status).to eq(200)
         vm = Vm.first(name: "test-vm")
-        expect(vm.values.slice(:vcpus, :memory_gib)).to eq(vcpus: 96, memory_gib: 864)
+        expect(vm.values.slice(:vcpus, :memory_gib)).to eq(vcpus: 112, memory_gib: 992)
         frame = vm.strand.stack.first
         expect(frame.slice("gpu_count", "gpu_device", "distinct_storage_devices")).to eq("gpu_count" => 4, "gpu_device" => "3182", "distinct_storage_devices" => true)
         expect(frame["storage_volumes"].map { it["size_gib"] }).to eq([1600] * 4)
@@ -552,21 +552,21 @@ RSpec.describe Clover, "vm" do
         delete "/project/#{project.ubid}/location/#{vm.display_location}/vm/#{vm.name}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(vm.id).set?("destroy")).to be true
+        expect(vm.destroy_set?(cached: false)).to be true
       end
 
       it "success ubid" do
         delete "/project/#{project.ubid}/location/#{vm.display_location}/vm/#{vm.ubid}"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(vm.id).set?("destroy")).to be true
+        expect(vm.destroy_set?(cached: false)).to be true
       end
 
       it "not exist" do
         delete "/project/#{project.ubid}/location/#{vm.display_location}/vm/foo-name"
 
         expect(last_response.status).to eq(204)
-        expect(SemSnap.new(vm.id).set?("destroy")).to be false
+        expect(vm.destroy_set?(cached: false)).to be false
       end
 
       it "returns appropriate error message for accessing invalid location" do
@@ -574,7 +574,7 @@ RSpec.describe Clover, "vm" do
 
         expect(last_response.status).to eq(404)
         expect(JSON.parse(last_response.body)).to eq("error" => {"code" => 404, "details" => {"location" => "Given location is not a valid location. Available locations: eu-central-h1, us-east-a2"}, "message" => "Validation failed for following path components: location", "type" => "InvalidLocation"})
-        expect(SemSnap.new(vm.id).set?("destroy")).to be false
+        expect(vm.destroy_set?(cached: false)).to be false
       end
 
       it "returns appropriate error message for trying to create in internal location" do
@@ -584,7 +584,7 @@ RSpec.describe Clover, "vm" do
 
         expect(last_response.status).to eq(404)
         expect(JSON.parse(last_response.body)).to eq("error" => {"code" => 404, "details" => {"location" => "Given location is not a valid location. Available locations: eu-central-h1, us-east-a2"}, "message" => "Validation failed for following path components: location", "type" => "InvalidLocation"})
-        expect(SemSnap.new(vm.id).set?("destroy")).to be false
+        expect(vm.destroy_set?(cached: false)).to be false
       end
 
       it "refuses to delete a VM that is being captured as a machine image version" do
@@ -594,7 +594,7 @@ RSpec.describe Clover, "vm" do
         delete "/project/#{project.ubid}/location/#{vm.display_location}/vm/#{vm.name}"
 
         expect(last_response).to have_api_error(400, "Cannot delete VM while it is being captured as a machine image version")
-        expect(SemSnap.new(vm.id).set?("destroy")).to be false
+        expect(vm.destroy_set?(cached: false)).to be false
       end
     end
 

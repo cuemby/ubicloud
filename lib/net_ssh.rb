@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "net/ssh"
+require "bcrypt_pbkdf"
 require "shellwords"
 require_relative "../rhizome/common/lib/command"
 
@@ -86,7 +87,7 @@ module NetSsh
         end
       # simplecov:enable
       elsif Config.test?
-        def _cmd(command, stdin: nil, log: true, timeout: :default, session: nil, observe: true, max_output: nil)
+        def _cmd(command, stdin: nil, log: true, timeout: nil, session: nil, observe: true, max_output: nil)
           raise MissingMock, "Sshable#_cmd not mocked. You must add a spec that checks for the expected command. Command: #{command.inspect}"
         end
 

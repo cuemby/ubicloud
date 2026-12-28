@@ -1,13 +1,3 @@
-FROM docker.io/library/node:26.5-alpine3.23 AS frontend-builder
-WORKDIR /app
-COPY tailwind.config.js package.json package-lock.json ./
-COPY views/ ./views/
-COPY assets/ ./assets/
-COPY helpers/web.rb ./helpers/web.rb
-RUN npm ci
-RUN npm run prod
-
-
 FROM docker.io/library/ruby:4.0.10-alpine3.23 AS bundler
 # Install build dependencies
 # - build-base, git, curl: To ensure certain gems can be compiled
@@ -41,10 +31,12 @@ RUN adduser -D ubicloud && \
 USER ubicloud
 WORKDIR /app
 
-# Copy built assets from builders
+# Copy installed gems from the bundler stage
 COPY --from=bundler /usr/local/bundle/ /usr/local/bundle/
-COPY --chown=ubicloud --from=frontend-builder /app/assets/css/app.css /app/assets/css/app.css
 COPY --chown=ubicloud . /app
+
+# Fail the build if net-ssh cannot offer ML-KEM, for example when net-ssh-ext did not load.
+RUN ruby -e 'require "bundler/setup"; require "net/ssh"; kex = Net::SSH::Transport::Algorithms::DEFAULT_ALGORITHMS[:kex]; abort("net-ssh offers no ML-KEM: #{Net::SSH::ExtLoader::ERROR.inspect}") unless kex.first == "mlkem768x25519-sha256"'
 
 ENV RACK_ENV=production
 ENV PORT=3000

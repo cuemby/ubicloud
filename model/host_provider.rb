@@ -11,6 +11,8 @@ class HostProvider < Sequel::Model
   LEASEWEB_PROVIDER_NAMES = [LEASEWEB_PROVIDER_NAME, LEASEWEB_EU_PROVIDER_NAME].freeze
   API_PROVIDER_NAMES = [HETZNER_PROVIDER_NAME, *LEASEWEB_PROVIDER_NAMES].freeze
   AWS_PROVIDER_NAME = "aws"
+  BACLOUD_PROVIDER_NAME = "bacloud"
+  SERVERNET_PROVIDER_NAME = "servernet"
 
   def api
     @api ||= Hosting::ProviderApis.for(self)

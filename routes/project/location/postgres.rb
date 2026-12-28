@@ -9,7 +9,6 @@ class Clover
     r.on POSTGRES_RESOURCE_NAME_OR_UBID do |pg_name, pg_id|
       if pg_name
         r.post api? do
-          check_visible_location
           postgres_post(pg_name)
         end
 
@@ -779,7 +778,7 @@ class Clover
         credentials =
           begin
             timeline.create_download_credentials
-          rescue Aws::STS::Errors::AccessDenied
+          rescue Aws::STS::Errors::AccessDenied, Aws::STS::Errors::InvalidClientTokenId
             # Writer users created before this feature shipped lack sts:GetFederationToken;
             # their policy needs a refresh before downloads work (see aws_setup_blob_storage).
             raise CloverError.new(400, "InvalidRequest", "Backup downloads are not yet available for this database. Please contact support if this persists.")

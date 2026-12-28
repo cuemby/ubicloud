@@ -87,7 +87,7 @@ RSpec.describe Clover, "private subnet" do
 
         expect(page.status_code).to eq(200)
         expect(page.title).to eq("Ubicloud - Create Private Subnet")
-        expect(page).to have_css("fieldset.radio-small-cards legend", text: "Location")
+        expect(page).to have_css("fieldset.radio-cards legend", text: "Location")
         expect(page).to have_no_field(type: "radio")
       end
 
@@ -184,7 +184,7 @@ RSpec.describe Clover, "private subnet" do
           click_button "Delete"
           expect(page).to have_flash_notice("Private subnet scheduled for deletion.")
 
-          expect(SemSnap.new(ps.id).set?("destroy")).to be true
+          expect(ps.destroy_set?(cached: false)).to be true
           ps.destroy
         end
 
@@ -464,7 +464,7 @@ RSpec.describe Clover, "private subnet" do
         click_button "Delete"
         expect(page).to have_flash_notice("Private subnet scheduled for deletion.")
 
-        expect(SemSnap.new(private_subnet.id).set?("destroy")).to be true
+        expect(private_subnet.destroy_set?(cached: false)).to be true
       end
 
       it "can not delete private subnet when does not have permissions" do
@@ -627,12 +627,12 @@ RSpec.describe Clover, "private subnet" do
           expect(page).to have_content "Your side of the setup"
           expect(page).to have_content "2. Route traffic to Ubicloud."
           expect(page).to have_no_content "1. Accept the request."
-          expect(page).to have_no_css ".bg-yellow-50"
+          expect(page).to have_no_css "div.warning"
         end
 
         vp.update(state_message: "Not routed: 8.8.0.0/16.")
         page.refresh
-        expect(page.find("#{card} .bg-yellow-50").text).to eq "Not routed: 8.8.0.0/16."
+        expect(page.find("#{card} div.warning").text).to eq "Not routed: 8.8.0.0/16."
 
         vp.update(peer_cidrs: Sequel.pg_array([], :cidr))
         page.refresh
@@ -644,7 +644,7 @@ RSpec.describe Clover, "private subnet" do
         vp.update(state: "failed", state_message: reason)
         visit tab_path
 
-        expect(page.find("#{card} .bg-red-50").text).to eq reason
+        expect(page.find("#{card} div.error").text).to eq reason
         expect(page.find(card).text.scan("Delete this peering and create it again.").size).to eq 1
       end
 

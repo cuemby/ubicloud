@@ -278,9 +278,7 @@ class Invoice < Sequel::Model
 
   def send_failure_email(errors)
     data = serialized
-    receivers = [data.billing_email]
-    receivers.concat(Authorization.allowed_accounts_dataset(project.id, "Project:billing", project).select_map(:email))
-    Util.send_email(receivers.uniq, "Urgent: Action Required to Prevent Service Disruption",
+    Util.send_email(billing_recipients(data.billing_email), "Urgent: Action Required to Prevent #{Config.product_name} Service Disruption",
       greeting: "Dear #{data.billing_name},",
       body: ["We hope this message finds you well.",
         "We've noticed that your credit card on file has been declined with the following errors:",
@@ -290,6 +288,25 @@ class Invoice < Sequel::Model
         "If you have any questions, please send us a support request via #{Config.support_email}."],
       button_title: "Update Payment Method",
       button_link: "#{Config.base_url}#{project.path}/billing")
+  end
+
+  def send_final_reminder(hours)
+    now = Time.now.utc
+    deadline = Time.utc(now.year, now.month, now.day, now.hour) + hours * 60 * 60
+    data = serialized
+    Util.send_email(billing_recipients(data.billing_email), "Final Notice: Pay Within #{hours} Hours to Prevent #{Config.product_name} Account Suspension",
+      greeting: "Dear #{data.billing_name},",
+      body: ["Your #{Config.product_name} invoice ##{data.invoice_number} for #{data.name}, totaling #{data.total}, is still unpaid.",
+        "If we don't receive the payment within #{hours} hours, by #{deadline.strftime("%B %-d, %Y at %H:%M UTC")}, we will suspend your account and delete your resources.",
+        "You can pay the invoice or update your payment method on the billing page of your project.",
+        "If you have any questions, please send us a support request via #{Config.support_email}, and include your invoice number."],
+      button_title: "Pay Invoice",
+      button_link: "#{Config.base_url}#{project.path}/billing")
+    deadline
+  end
+
+  def record_final_reminder_deadline(deadline)
+    this.update(content: Sequel.pg_jsonb_op(:content).set(["final_reminder_deadline"], Sequel.pg_jsonb_wrap(deadline.to_s)))
   end
 
   def generate_pdf(data = serialized)
@@ -309,9 +326,9 @@ class Invoice < Sequel::Model
 
     column_width = (pdf.bounds.width / 2) - 10
     right_column_x = column_width + 20
-    dark_gray = "1F2937" # Tailwind text-gray-800
-    light_gray = "6B7280" # Tailwind text-gray-500
-    green = "059669" # Tailwind text-green-600
+    dark_gray = "1F2937" # --gray-800 in assets/css/app.css
+    light_gray = "6B7280" # --gray-500 in assets/css/app.css
+    green = "059669" # --emerald-600 in assets/css/app.css
 
     pdf.fill_color light_gray
 
@@ -485,6 +502,12 @@ class Invoice < Sequel::Model
   end
 
   private
+
+  def billing_recipients(billing_email)
+    receivers = [billing_email]
+    receivers.concat(Authorization.allowed_accounts_dataset(project.id, "Project:billing", project).select_map(:email))
+    receivers.uniq
+  end
 
   def vat_treatment(vat_info)
     if vat_info

@@ -90,7 +90,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     source_volume = VmStorageVolume.create(vm_id: source_vm.id, boot: true, size_gib: 5, disk_index: 0, storage_device_id: sd.id,
       key_encryption_key_1_id: StorageKeyEncryptionKey.create_random(auth_data: "rss-src").id)
     rss = Prog::Storage::RemoteStorageServer::Nexus.assemble(source_volume.id).subject
-    VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, remote_storage_server_id: rss.id)
+    VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, remote_storage_server_id: rss.id)
   end
 
   describe ".assemble" do
@@ -377,10 +377,12 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       expect(st.stack.first["gpu_count"]).to eq(0)
     end
 
-    it "records whether the project has vnuma" do
-      expect(Prog::Vm::Nexus.assemble("some_ssh key", project.id, size: "standard-2").stack.first["vnuma"]).to be(false)
-      project.set_ff_vnuma(true)
-      expect(Prog::Vm::Nexus.assemble("some_ssh key", project.id, size: "standard-2").stack.first["vnuma"]).to be(true)
+    it "gives vnuma to vms of gpu sizes in dedicated locations" do
+      dedicated_location_id = Location[name: "us-west-u1-dedicated"].id
+      vnuma = ->(size, location_id) { Prog::Vm::Nexus.assemble("some_ssh key", project.id, size:, location_id:).stack.first["vnuma"] }
+      expect(vnuma.call("b300-8", dedicated_location_id)).to be(true)
+      expect(vnuma.call("standard-2", dedicated_location_id)).to be(false)
+      expect(vnuma.call("b300-8", Location::HETZNER_FSN1_ID)).to be(false)
     end
 
     it "fails if same host is forced and excluded" do
@@ -392,19 +394,13 @@ RSpec.describe Prog::Vm::Metal::Nexus do
   end
 
   describe ".assemble_with_sshable" do
-    it "calls .assemble with generated ssh key" do
-      st_id = "eb3dbcb3-2c90-8b74-8fb4-d62a244d7ae5"
-      expect(SshKey).to receive(:generate).and_return(instance_double(SshKey, public_key: "public", keypair: "pair"))
-      st = Strand.new(id: st_id)
-      expect(Prog::Vm::Nexus).to receive(:assemble) do |public_key, project_id, **kwargs|
-        expect(public_key).to eq("public")
-        expect(project_id).to eq(project.id)
-        expect(kwargs[:name]).to be_nil
-        expect(kwargs[:size]).to eq("new_size")
-      end.and_return(st)
-      expect(Sshable).to receive(:create_with_id).with(st, host: "temp_#{st_id}", raw_private_key_1: "pair", unix_user: "rhizome")
-
-      Prog::Vm::Nexus.assemble_with_sshable(project.id, size: "new_size")
+    it "creates a vm and an sshable that share a generated P-384 key" do
+      st = Prog::Vm::Nexus.assemble_with_sshable(project.id, name: "p384-vm")
+      vm = st.subject
+      sshable = vm.sshable
+      expect(vm.name).to eq "p384-vm"
+      expect(sshable).to have_attributes(unix_user: "rhizome", host: "temp_#{st.id}", raw_private_key_2: nil)
+      expect(vm.public_key).to eq(sshable.keys.first.public_key).and start_with("ecdsa-sha2-nistp384 ")
     end
   end
 
@@ -507,12 +503,11 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     ].each do |frame_update|
       it "generates and passes a params json if prep command is not started yet (with frame opts: #{frame_update.inspect})" do
         kek = StorageKeyEncryptionKey.create(algorithm: "aes-256-gcm", key: "key", init_vector: "iv", auth_data: "somedata")
-        si = SpdkInstallation.create(version: "v1", allocation_weight: 100, vm_host_id: vm_host.id)
         bi = BootImage.create(name: "my-image", version: "20230303", size_gib: 15, vm_host_id: vm_host.id)
         dev1 = StorageDevice.create(name: "nvme0", total_storage_gib: 1000, available_storage_gib: 500)
         dev2 = StorageDevice.create(name: "DEFAULT", total_storage_gib: 1000, available_storage_gib: 500)
-        VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, spdk_installation_id: si.id, storage_device_id: dev1.id, key_encryption_key_1_id: kek.id)
-        VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 1, use_bdev_ubi: true, spdk_installation_id: si.id, storage_device_id: dev2.id, boot_image_id: bi.id)
+        VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, storage_device_id: dev1.id, key_encryption_key_1_id: kek.id)
+        VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 1, storage_device_id: dev2.id, boot_image_id: bi.id)
 
         st.stack = [frame_update]
         vm.ephemeral_net6 = "fe80::/64"
@@ -565,7 +560,6 @@ RSpec.describe Prog::Vm::Metal::Nexus do
   describe "#start" do
     let(:storage_volumes) {
       [{
-        "use_bdev_ubi" => false,
         "size_gib" => 11,
         "boot" => true,
       }]
@@ -588,7 +582,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
 
     def provision_boot_volume(metal: nil)
       make_allocatable_host
-      volume = {size_gib: 11, boot: true, use_bdev_ubi: false, encrypted: false, vring_workers: 1}
+      volume = {size_gib: 11, boot: true, encrypted: false, vring_workers: 1}
       volume[:machine_image_version_id] = metal.id if metal
       vm.create_storage_volumes([volume])
       st.stack = [{"storage_volumes" => [volume].map { it.transform_keys(&:to_s) }}]
@@ -733,6 +727,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -764,6 +759,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: ["ubuntu-24.04", "ubuntu-26.04", "debian-13"],
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -809,6 +805,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -831,6 +828,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -852,6 +850,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -876,6 +875,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -903,6 +903,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -928,6 +929,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -952,6 +954,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -979,6 +982,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1003,6 +1007,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard", "premium"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1027,6 +1032,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["premium", "standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1052,6 +1058,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["premium"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1076,6 +1083,34 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
+      )
+      expect { nx.start }.to hop("create_unix_user")
+    end
+
+    it "can keep an ip4 address that is assigned before the allocation" do
+      st.stack = [{
+        "force_host_id" => vm_host.id,
+        "keep_ip4" => true,
+        "storage_volumes" => storage_volumes,
+      }]
+
+      expect(Scheduling::Allocator).to receive(:allocate).with(
+        vm, storage_volumes,
+        allocation_state_filter: [],
+        distinct_storage_devices: false,
+        host_filter: [vm_host.id],
+        host_exclusion_filter: [],
+        data_center_exclusion_filter: [],
+        location_filter: [],
+        location_preference: [],
+        server_model_preference: [],
+        gpu_count: 0,
+        gpu_device: nil,
+        os_filter: nil,
+        family_filter: [],
+        vnuma: false,
+        keep_ip4: true,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1101,6 +1136,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: [],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1126,6 +1162,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1152,6 +1189,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1177,6 +1215,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
         os_filter: nil,
         family_filter: ["standard"],
         vnuma: false,
+        keep_ip4: false,
       )
       expect { nx.start }.to hop("create_unix_user")
     end
@@ -1276,8 +1315,8 @@ RSpec.describe Prog::Vm::Metal::Nexus do
   describe "#wait_storage_catchup" do
     before do
       sd = StorageDevice.create(vm_host_id: vm_host.id, name: "DEFAULT", total_storage_gib: 100, available_storage_gib: 100)
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, storage_device_id: sd.id)
-      VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 1, use_bdev_ubi: false, storage_device_id: sd.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, storage_device_id: sd.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 1, storage_device_id: sd.id)
     end
 
     it "hops to wait when no volume has no machine_image_version_id or remote_storage_server_id" do
@@ -1299,9 +1338,9 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       rvm = create_vm(vm_host_id: vm.vm_host_id)
       Strand.create_with_id(rvm, prog: "Vm::Metal::Nexus", label: "stopped_by_admin")
       VhostBlockBackend.create(version: "0.5.1", allocation_weight: 100, vm_host_id: vm.vm_host_id)
-      rsv = VmStorageVolume.create(vm_id: rvm.id, boot: false, size_gib: 15, disk_index: 0, use_bdev_ubi: false, storage_device_id: sv.storage_device_id, key_encryption_key_1_id: StorageKeyEncryptionKey.create_random(auth_data: "abcdef1234567890").id)
+      rsv = VmStorageVolume.create(vm_id: rvm.id, boot: false, size_gib: 15, disk_index: 0, storage_device_id: sv.storage_device_id, key_encryption_key_1_id: StorageKeyEncryptionKey.create_random(auth_data: "abcdef1234567890").id)
       rss = Prog::Storage::RemoteStorageServer::Nexus.assemble(rsv.id).subject
-      VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 2, use_bdev_ubi: false, storage_device_id: sv.storage_device_id, remote_storage_server_id: rss.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: false, size_gib: 15, disk_index: 2, storage_device_id: sv.storage_device_id, remote_storage_server_id: rss.id)
       payload = {command: "status"}
       expect(vm.vm_host.sshable).to receive(:_cmd).with("sudo nc -U /var/storage/#{vm.inhost_name}/1/rpc.sock -q 2 -w 2 | head -n 1", stdin: payload.to_json).and_return('{"status": {"stripes": {"fetched": 100, "source": 100}}}')
       expect(vm.vm_host.sshable).to receive(:_cmd).with("sudo nc -U /var/storage/#{vm.inhost_name}/2/rpc.sock -q 2 -w 2 | head -n 1", stdin: payload.to_json).and_return('{"status": {"stripes": {"fetched": 100, "source": 100}}}')
@@ -1340,7 +1379,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     it "creates billing records when storage volumes are present" do
       2.times {
         dev = StorageDevice.create(name: "disk_#{it}", total_storage_gib: it * 1000, available_storage_gib: it * 500)
-        VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: it, use_bdev_ubi: false, storage_device_id: dev.id)
+        VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: it, storage_device_id: dev.id)
       }
 
       expect { nx.create_billing_record }.to hop("prep")
@@ -1446,9 +1485,9 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       expect { nx.wait }.to hop("start_after_host_reboot")
     end
 
-    it "hops to update_spdk_dependency when needed" do
-      vm.incr_update_spdk_dependency
-      expect { nx.wait }.to hop("update_spdk_dependency")
+    it "hops to reinstall_systemd_units when needed" do
+      vm.incr_reinstall_systemd_units
+      expect { nx.wait }.to hop("reinstall_systemd_units")
     end
 
     it "hops to update_firewall_rules when needed" do
@@ -1458,7 +1497,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
 
     it "hops to wait_storage_catchup when storage volume has machine_image_version_id" do
       miv = create_machine_image_version_metal
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, machine_image_version_id: miv.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, machine_image_version_id: miv.id)
       expect { nx.wait }.to hop("wait_storage_catchup")
     end
 
@@ -1470,7 +1509,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     it "hops to update_firewall_rules before wait_storage_catchup" do
       vm.incr_update_firewall_rules
       miv = create_machine_image_version_metal
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, machine_image_version_id: miv.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, machine_image_version_id: miv.id)
       expect { nx.wait }.to hop("update_firewall_rules")
     end
 
@@ -1542,13 +1581,13 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     end
   end
 
-  describe "#update_spdk_dependency" do
+  describe "#reinstall_systemd_units" do
     it "hops to wait after doing the work" do
-      vm.incr_update_spdk_dependency
+      vm.incr_reinstall_systemd_units
       expect(nx).to receive(:write_params_json)
       expect(sshable).to receive(:_cmd).with("sudo host/bin/setup-vm reinstall-systemd-units #{vm.inhost_name}")
-      expect { nx.update_spdk_dependency }.to hop("wait")
-        .and change { vm.update_spdk_dependency_set?(cached: false) }.from(true).to(false)
+      expect { nx.reinstall_systemd_units }.to hop("wait")
+        .and change { vm.reinstall_systemd_units_set?(cached: false) }.from(true).to(false)
     end
   end
 
@@ -1888,7 +1927,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
 
     it "updates storage devices" do
       dev = StorageDevice.create(name: "DEFAULT", total_storage_gib: 1000, available_storage_gib: 500)
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, storage_device_id: dev.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, storage_device_id: dev.id)
 
       expect(sshable).to receive(:_cmd).with("sudo systemctl stop prep_#{nx.vm_name}", timeout: 10, log: :on_error)
       expect(sshable).to receive(:_cmd).with("sudo systemctl stop #{nx.vm_name}", timeout: 10, log: :on_error)
@@ -2062,7 +2101,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     it "can start a vm after reboot" do
       kek = StorageKeyEncryptionKey.create(algorithm: "aes-256-gcm", key: "key", init_vector: "iv", auth_data: "somedata")
       dev = StorageDevice.create(name: "nvme0", total_storage_gib: 1000, available_storage_gib: 500)
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, storage_device_id: dev.id, key_encryption_key_1_id: kek.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, storage_device_id: dev.id, key_encryption_key_1_id: kek.id)
 
       expect(sshable).to receive(:_cmd).with(
         /sudo host\/bin\/setup-vm recreate-unpersisted #{nx.vm_name}/,
@@ -2083,7 +2122,7 @@ RSpec.describe Prog::Vm::Metal::Nexus do
       kek1 = StorageKeyEncryptionKey.create(algorithm: "aes-256-gcm", key: "key", init_vector: "iv", auth_data: "somedata")
       kek2 = StorageKeyEncryptionKey.create(algorithm: "aes-256-gcm", key: "key2", init_vector: "iv2", auth_data: "somedata")
       dev = StorageDevice.create(name: "nvme0", total_storage_gib: 1000, available_storage_gib: 500)
-      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, use_bdev_ubi: false, storage_device_id: dev.id, key_encryption_key_1_id: kek1.id, key_encryption_key_2_id: kek2.id)
+      VmStorageVolume.create(vm_id: vm.id, boot: true, size_gib: 20, disk_index: 0, storage_device_id: dev.id, key_encryption_key_1_id: kek1.id, key_encryption_key_2_id: kek2.id)
 
       expect(sshable).not_to receive(:_cmd)
       expect { nx.start_after_host_reboot }.to nap(5)

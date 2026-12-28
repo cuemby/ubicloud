@@ -8,6 +8,36 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
   BACKDATE_LAST_JOB_AT = (60 * 60 * 24 * 365.2425 * 1000 + 12 * 60 * 60)
   UPDATE_SCHEDULE = Sequel::Qualifier.new(:strand).transform(Strand::SCHEDULE_NO_LATER_THAN_NOW)
 
+  def self.repository_id(installation, name, default_branch, update_last_job_at: true)
+    if (repository = GithubRepository.first(installation_id: installation.id, name:))
+      cutoff = Time.now - 3600
+
+      # If not updating last job at, make no changes to repository if it exists.
+      if update_last_job_at && ((repository.last_job_at < cutoff) || (default_branch && repository.default_branch != default_branch))
+        # Either last job not recent or default branch changed, update repository
+        h = {last_job_at: Sequel::CURRENT_TIMESTAMP}
+        cond = Sequel[:last_job_at] < cutoff
+        if default_branch
+          h[:default_branch] = default_branch
+          cond |= Sequel.|({default_branch: nil}, Sequel.~(default_branch:))
+        end
+
+        # Protect against concurrent calls, ensuring only one succeeds. Concurrent calls are
+        # frequent in the case where this branch is taken, since a single workflow run will
+        # enqueue a bunch of jobs for the same repository.
+        if repository.this.where(cond).update(h) == 1 # simplecov:disable
+          # Only update repository strand if the repository update succeeded
+          repository.strand_dataset.update(schedule: UPDATE_SCHEDULE)
+        end
+      end
+
+      repository.id
+    else
+      # Repository doesn't exist, create it
+      assemble(installation, name, default_branch, update_last_job_at:).id
+    end
+  end
+
   def self.assemble(installation, name, default_branch, update_last_job_at: true)
     last_job_at = Time.now.utc
     last_job_at -= BACKDATE_LAST_JOB_AT unless update_last_job_at
@@ -56,7 +86,13 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
       return
     end
     return if project.cutoff?
-    deadline = clock_time + 80
+
+    deadline = if (apoptosis_at = Thread.current[:apoptosis_at])
+      apoptosis_at - 30
+    else
+      clock_time + 60
+    end
+
     client = github_repository.installation.client(auto_paginate: true)
     created_after = (Time.now - 7 * 24 * 60 * 60).utc.strftime("%Y-%m-%d")
     queued_runs = client.repository_workflow_runs(github_repository.name, {status: "queued", created: ">=#{created_after}"})[:workflow_runs]
@@ -75,7 +111,7 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
 
     queued_labels = Hash.new(0)
     queued_runs.first(200).each do |run|
-      raise "strand runtime too long, exiting to avoid apoptosis" if deadline < clock_time
+      break if deadline < clock_time
       jobs = client.workflow_run_attempt_jobs(github_repository.name, run[:id], run[:run_attempt])[:jobs]
 
       jobs.each do |job|
@@ -201,6 +237,7 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
         rescue Octokit::NotFound
           Clog.emit("not found repository", {not_found_repository: {repository_name: github_repository.name}})
           if github_repository.runners_dataset.empty?
+            allow_database_modifications!
             github_repository.incr_destroy
             nap 0
           end
@@ -220,25 +257,36 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
 
   label def recreate_blob_storage
     if github_repository.access_key
-      destroy_next_cache_entry_and_nap
+      destroy_next_cache_entries
+      allow_database_modifications!
+
       begin
         github_repository.destroy_blob_storage
       rescue Aws::S3::Errors::BucketNotEmpty
         nap 5
       end
-      github_repository.setup_blob_storage
+
+      start_transaction do
+        github_repository.setup_blob_storage
+        decr_reset_blob_storage
+        hop_wait
+      end
     end
 
-    decr_reset_blob_storage
-    hop_wait
+    start_transaction do
+      decr_reset_blob_storage
+      hop_wait
+    end
   end
 
   label def destroy
-    decr_destroy
-    Strand
-      .where(id: github_repository.active_workflow_runs_dataset.select(:id))
-      .update(schedule: Strand::SCHEDULE_NO_LATER_THAN_NOW)
-    hop_wait_runs_jobs_finished
+    start_transaction do
+      decr_destroy
+      Strand
+        .where(id: github_repository.active_workflow_runs_dataset.select(:id))
+        .update(schedule: Strand::SCHEDULE_NO_LATER_THAN_NOW)
+      hop_wait_runs_jobs_finished
+    end
   end
 
   label def wait_runs_jobs_finished
@@ -248,7 +296,7 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
   end
 
   label def destroy_cache_entries
-    destroy_next_cache_entry_and_nap
+    destroy_next_cache_entries
     nap_if_runs_or_jobs
     github_repository.destroy_blob_storage if github_repository.access_key
 
@@ -270,13 +318,14 @@ class Prog::Github::GithubRepositoryNexus < Prog::Base
     400 + github_repository.cache_entries_dataset.count
   end
 
-  def destroy_next_cache_entry_and_nap
-    if (entry = github_repository.cache_entries_dataset.first)
+  def destroy_next_cache_entries
+    deadline = clock_time + 20
+    while (entry = github_repository.cache_entries_dataset.first)
+      entry.use_transactions = false
+      allow_database_modifications!
       entry.delete_blob_storage
-      start_transaction do
-        entry.destroy
-        nap 0
-      end
+      entry.destroy
+      nap 0 unless clock_time < deadline
     end
   end
 end

@@ -406,6 +406,7 @@ class Clover < Roda
 
     clover_domain = URI(Config.base_url).host.freeze
     ::OmniAuth.config.allowed_hosts = [Config.test? ? "www.example.com" : clover_domain] # simplecov:disable
+    ::OmniAuth.config.allowed_hosts << URI(Config.admin_url).host if Config.clover_admin_oidc_provider_id # simplecov:disable
     domain clover_domain
     base_url Config.base_url
     transaction_opts do
@@ -1064,6 +1065,14 @@ class Clover < Roda
       r.get "runtime-error" do
         raise "foo"
       end
+    end
+
+    hash_branch("test-check-object-exists") do |r|
+      no_authorization_needed
+      project = Project.create(name: "t")
+      project.this.delete(force: true) if typecast_params.bool("concurrently_deleted")
+      check_object_exists { project.destroy }
+      "destroyed"
     end
 
     hash_branch("oidc-groups") do |r|

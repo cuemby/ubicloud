@@ -16,8 +16,8 @@ module Branding
     700 => -0.15, 800 => -0.3, 900 => -0.45, 950 => -0.65,
   }.freeze
 
-  # The colours of the default palette, Tailwind's orange, used in emails,
-  # which cannot use the console's CSS variables.
+  # The colours of the default palette, orange, used in emails, which cannot
+  # use the console's CSS variables.
   DEFAULT_EMAIL_COLORS = {primary: "#ea580c", background: "#fef4ea"}.freeze
 
   # The defaults in config.rb of the settings that identify the brand.
@@ -56,8 +56,8 @@ module Branding
   def self.console_style
     return unless Config.primary_color
 
-    variables = primary_palette.map { |shade, rgb| "--color-primary-#{shade}:#{rgb.join(" ")};" }
-    ":root{#{variables.join}}"
+    variables = primary_palette.keys.map { "--primary-#{it}:#{primary_hex(it)};" }
+    "body{#{variables.join}}"
   end
 
   # CSS that replaces the admin site's accent and link colours, or nil if

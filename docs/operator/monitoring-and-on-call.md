@@ -15,7 +15,7 @@ them after your first incidents.
 
 ### Logs
 
-All three processes write one JSON object per line to standard output
+All processes write one JSON object per line to standard output
 (through the `clog` library). Collect them. Useful keys, by message:
 
 | Key or message | Meaning |

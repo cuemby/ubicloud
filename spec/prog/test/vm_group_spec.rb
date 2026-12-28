@@ -138,17 +138,7 @@ RSpec.describe Prog::Test::VmGroup do
 
     it "stays in wait_verify_vms" do
       Strand.create(parent_id: st.id, prog: "Test::Vm", label: "start", stack: [{}], lease: Time.now + 10)
-      expect { vg_test.wait_verify_vms }.to nap(120)
-
-      expect(st).to receive(:lock!).and_wrap_original do |m|
-        # Pretend child strand updated schedule before lock.
-        # After the lock, shouldn't be possible as the child
-        # strand's update of the parent will block until
-        # parent strand commits.
-        st.this.update(schedule: Time.now - 1)
-        m.call
-      end
-      expect { vg_test.wait_verify_vms }.to nap(0)
+      expect { vg_test.wait_verify_vms }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -162,7 +152,7 @@ RSpec.describe Prog::Test::VmGroup do
       expect { vg_test.verify_host_capacity }.to hop("verify_vm_host_slices")
     end
 
-    it "accounts for the SPDK-reserved cores in used_cores" do
+    it "accounts for the io cores in used_cores" do
       vm_host = create_vm_host(total_cpus: 16, total_cores: 8, used_cores: 4)
       2.times { |i| VmHostCpu.create(vm_host_id: vm_host.id, cpu_number: i, io: true) }
       vm1 = create_vm(vm_host_id: vm_host.id, cores: 2, name: "test-vm-1")

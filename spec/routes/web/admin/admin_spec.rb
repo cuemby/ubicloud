@@ -1795,6 +1795,53 @@ RSpec.describe CloverAdmin do
     expect(page.title).to eq "Ubicloud Admin - VmHost #{vmh.ubid}"
   end
 
+  it "supports enabling the rescue system of Hetzner VmHosts" do
+    vmh = Prog::Vm::HostNexus.assemble("127.0.0.2").subject
+    HostProvider.create do
+      it.id = vmh.id
+      it.server_identifier = "123"
+      it.provider_name = HostProvider::HETZNER_PROVIDER_NAME
+    end
+    allow(Config).to receive_messages(
+      hetzner_connection_string: "https://robot-ws.your-server.de",
+      hetzner_user: "user1",
+      hetzner_password: "pass",
+    )
+    ssh_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA ops"
+    stub_request(:get, "https://robot-ws.your-server.de/key")
+      .to_return(status: 200, body: JSON.generate([{key: {name: "ops", fingerprint: "aa:bb", data: ssh_key}}]))
+    rescue_request = stub_request(:post, "https://robot-ws.your-server.de/boot/123/rescue")
+      .with(body: "os=linux&authorized_key=65%3Aab%3A37%3Ad3%3A1a%3A46%3Adb%3A4f%3A63%3Ac2%3A36%3A1f%3A82%3A93%3A87%3Ad6")
+      .to_return(status: 200, body: "")
+
+    fill_in "UBID, UUID, or prefix:term", with: vmh.ubid
+    click_button "Show Object"
+    click_link "Enable Rescue"
+    select "ops (aa:bb)", from: "SSH key"
+    click_button "Enable Rescue"
+    expect(page).to have_flash_notice("Rescue system enabled for the next boot of VmHost")
+    expect(page.title).to eq "Ubicloud Admin - VmHost #{vmh.ubid}"
+    expect(rescue_request).to have_been_requested
+  end
+
+  it "does not offer enabling the rescue system for non-Hetzner VmHosts" do
+    vmh = Prog::Vm::HostNexus.assemble("127.0.0.2").subject
+    HostProvider.create do
+      it.id = vmh.id
+      it.server_identifier = "123"
+      it.provider_name = HostProvider::LEASEWEB_PROVIDER_NAME
+    end
+    fill_in "UBID, UUID, or prefix:term", with: vmh.ubid
+    click_button "Show Object"
+    expect(find_by_id("action-list").all("a").map(&:text)).to include("Power On")
+    expect(find_by_id("action-list").all("a").map(&:text)).not_to include("Enable Rescue")
+
+    dont_raise_admin_errors do
+      visit "/model/VmHost/#{vmh.ubid}/enable_rescue"
+      expect(page.title).to eq "Ubicloud Admin - File Not Found"
+    end
+  end
+
   it "supports showing power status of VmHosts" do
     vmh = Prog::Vm::HostNexus.assemble("127.0.0.2").subject
     HostProvider.create do
@@ -1815,6 +1862,126 @@ RSpec.describe CloverAdmin do
 
     click_link "Power Status"
     expect(page).to have_content("Power status: shut off")
+  end
+
+  describe "VmHost reinstall_os action" do
+    let(:provider_name) { HostProvider::HETZNER_PROVIDER_NAME }
+    let(:confirmation_label) { "Host UBID or IP address (ALL DISKS ON THIS HOST WILL BE WIPED)" }
+    let(:vmh) {
+      host = Prog::Vm::HostNexus.assemble("127.0.0.2").subject
+      HostProvider.create do
+        it.id = host.id
+        it.server_identifier = "123"
+        it.provider_name = provider_name
+      end
+      host.strand.update(label: "wait")
+      host
+    }
+
+    it "supports reinstalling the OS of a Hetzner VmHost" do
+      fill_in "UBID, UUID, or prefix:term", with: vmh.ubid
+      click_button "Show Object"
+      expect(page.title).to eq "Ubicloud Admin - VmHost #{vmh.ubid}"
+
+      click_link "Reinstall OS"
+      fill_in confirmation_label, with: vmh.ubid
+      expect(Clog).to receive(:emit).with("VmHost OS reinstall requested", {vm_host_os_reinstall_requested: {ubid: vmh.ubid, os_image: nil, admin: "admin"}}).and_call_original
+      click_button "Reinstall OS"
+      expect(page).to have_flash_notice("OS reinstall scheduled for VmHost")
+      expect(page.title).to eq "Ubicloud Admin - VmHost #{vmh.ubid}"
+      expect(vmh.reinstall_os_set?(cached: false)).to be true
+      expect(vmh.strand.reload.stack.last["install_os"]).to be true
+      expect(vmh.reload.allocation_state).to eq("draining")
+    end
+
+    it "accepts an IP address confirmation and an OS image for an unavailable VmHost" do
+      vmh.strand.update(label: "unavailable")
+
+      visit "/model/VmHost/#{vmh.ubid}/reinstall_os"
+      fill_in confirmation_label, with: "127.0.0.2"
+      fill_in "OS image", with: "Debian-1305-trixie-amd64-base.tar.zst"
+      click_button "Reinstall OS"
+      expect(page).to have_flash_notice("OS reinstall scheduled for VmHost")
+      expect(vmh.reinstall_os_set?(cached: false)).to be true
+      expect(vmh.strand.reload.stack.last["install_os"]).to eq("Debian-1305-trixie-amd64-base.tar.zst")
+      expect(vmh.reload.allocation_state).to eq("draining")
+    end
+
+    it "rejects a reinstall with a confirmation that does not match" do
+      dont_raise_admin_errors do
+        visit "/model/VmHost/#{vmh.ubid}/reinstall_os"
+        fill_in confirmation_label, with: "other"
+        click_button "Reinstall OS"
+        expect(page).to have_content "InvalidRequest: Confirmation does not match the host UBID or IP address"
+      end
+
+      expect(vmh.reinstall_os_set?(cached: false)).to be false
+      expect(vmh.strand.reload.stack.last["install_os"]).to be false
+      expect(vmh.reload.allocation_state).to eq("unprepared")
+    end
+
+    it "rejects reinstalling the OS of a VmHost with active VMs" do
+      fill_in "UBID, UUID, or prefix:term", with: vmh.ubid
+      click_button "Show Object"
+      click_link "Reinstall OS"
+      vm1 = create_vm(vm_host_id: vmh.id)
+      vm2 = create_vm(vm_host_id: vmh.id)
+      create_vm(vm_host_id: vmh.id, display_state: "deleting")
+      active_ubids = [vm1, vm2].sort_by(&:id).map(&:ubid)
+
+      fill_in confirmation_label, with: vmh.ubid
+      dont_raise_admin_errors do
+        click_button "Reinstall OS"
+        expect(page).to have_content "Host has 2 active VM(s): #{active_ubids.join(", ")}"
+      end
+
+      expect(vmh.reinstall_os_set?(cached: false)).to be false
+      expect(vmh.reload.allocation_state).to eq("unprepared")
+    end
+
+    it "rejects the reinstall while the VmHost strand is elsewhere" do
+      vmh.strand.update(label: "start")
+
+      visit "/model/VmHost/#{vmh.ubid}/reinstall_os"
+      fill_in confirmation_label, with: vmh.ubid
+      dont_raise_admin_errors do
+        click_button "Reinstall OS"
+        expect(page).to have_content "Host strand is at start or running; retry when it is idle at wait or unavailable"
+      end
+
+      expect(vmh.reinstall_os_set?(cached: false)).to be false
+      expect(vmh.reload.allocation_state).to eq("unprepared")
+    end
+
+    it "rejects the reinstall while the VmHost strand is running" do
+      vmh.strand.update(lease: Time.now + 60)
+
+      visit "/model/VmHost/#{vmh.ubid}/reinstall_os"
+      fill_in confirmation_label, with: vmh.ubid
+      dont_raise_admin_errors do
+        click_button "Reinstall OS"
+        expect(page).to have_content "Host strand is at wait or running; retry when it is idle at wait or unavailable"
+      end
+
+      expect(vmh.reinstall_os_set?(cached: false)).to be false
+      expect(vmh.strand.reload.stack.last["install_os"]).to be false
+      expect(vmh.reload.allocation_state).to eq("unprepared")
+    end
+
+    context "when the host is not on Hetzner" do
+      let(:provider_name) { HostProvider::LEASEWEB_PROVIDER_NAME }
+
+      it "does not offer OS reinstall" do
+        fill_in "UBID, UUID, or prefix:term", with: vmh.ubid
+        click_button "Show Object"
+        expect(find_by_id("action-list").all("a").map(&:text)).not_to include("Reinstall OS")
+
+        dont_raise_admin_errors do
+          visit "/model/VmHost/#{vmh.ubid}/reinstall_os"
+          expect(page.title).to eq "Ubicloud Admin - File Not Found"
+        end
+      end
+    end
   end
 
   it "supports provisioning spare GitHubRunners for all runners on a VmHost" do
@@ -2071,6 +2238,24 @@ RSpec.describe CloverAdmin do
     expect(page.title).to eq "Ubicloud Admin - GithubRunner #{ghr.ubid}"
     expect(GithubRunner.count).to eq 2
     expect(GithubRunner.select_map([:repository_name, :label, :installation_id])).to eq([["test-repo", "ubicloud", ins.id]] * 2)
+  end
+
+  it "supports destroying GitHubRunner only after a spare runner is provisioned" do
+    ins = GithubInstallation.create(installation_id: 123, name: "test-installation", type: "User", project_id: Project.create(name: "test").id)
+    ghr = GithubRunner.create(repository_name: "test-repo", label: "ubicloud", installation_id: ins.id)
+    Strand.create_with_id(ghr, prog: "Github::GithubRunnerNexus", label: "wait")
+
+    visit "/model/GithubRunner/#{ghr.ubid}"
+    expect(page).to have_no_link "Destroy Runner"
+    expect { visit "/model/GithubRunner/#{ghr.ubid}/destroy" }.to raise_error(RuntimeError, "admin route not handled: /model/GithubRunner/#{ghr.ubid}/destroy")
+
+    ghr.incr_spare_runner_provisioned
+    visit "/model/GithubRunner/#{ghr.ubid}"
+    click_link "Destroy Runner"
+    click_button "Destroy Runner"
+    expect(page).to have_flash_notice("Destroy scheduled for GithubRunner")
+    expect(page.title).to eq "Ubicloud Admin - GithubRunner #{ghr.ubid}"
+    expect(ghr.reload.destroy_set?(cached: false)).to be true
   end
 
   it "shows workflow job for github runner as extra" do
@@ -3313,6 +3498,22 @@ RSpec.describe CloverAdmin do
       expect(page).to have_flash_error("invalid image version")
       expect(Strand.first(prog: "Kubernetes::BuildNodeImage")).to be_nil
     end
+
+    it "shows error for an image version that already exists" do
+      kubernetes_version = Option.kubernetes_versions.first
+      location = Option.kubernetes_locations.first
+      name = "kubernetes-#{kubernetes_version.tr(".", "_")}"
+      machine_image = MachineImage.create(project_id: Config.machine_images_service_project_id, location_id: location.id, name:, arch: "x64")
+      MachineImageVersion.create(machine_image_id: machine_image.id, version: "20260730.1.0")
+
+      select kubernetes_version, from: "Kubernetes Version"
+      select location.display_name, from: "Location"
+      fill_in "Image Version", with: "20260730.1.0"
+      click_button "Start Node Image Build"
+
+      expect(page).to have_flash_error("image version 20260730.1.0 already exists for #{name}")
+      expect(Strand.first(prog: "Kubernetes::BuildNodeImage")).to be_nil
+    end
   end
 
   describe "remove boot images" do
@@ -3509,7 +3710,7 @@ RSpec.describe CloverAdmin do
       location_options = find_by_id("location_id").all("option").map(&:text)
       expect(location_options).to include("hetzner-fsn1", "leaseweb-wdc02")
       expect(location_options).not_to include("us-east-1")
-      expect(find_by_id("provider_name").all("option").map(&:text)).to eq ["", "hetzner", "leaseweb", "leaseweb-eu"]
+      expect(find_by_id("provider_name").all("option").map(&:text)).to eq ["", "hetzner", "leaseweb", "leaseweb-eu", "bacloud", "servernet"]
       expect(find_by_id("custom_kernel_version").all("option").map(&:text)).to eq ["", "6.8.0-151.151+ubi1"]
       expect(page).to have_select("Location", selected: "github-runners")
       expect(page).to have_select("Provider", selected: "hetzner")
@@ -3537,7 +3738,7 @@ RSpec.describe CloverAdmin do
       check "ubuntu-jammy"
       check "github-ubuntu-2404"
       select "6.8.0-151.151+ubi1", from: "Custom Kernel"
-      check "Install OS"
+      expect(page).to have_checked_field("Install OS")
       click_button "Setup VM Hosts"
 
       st = Strand.first(prog: "Vm::HostNexus")
@@ -3568,6 +3769,7 @@ RSpec.describe CloverAdmin do
       select "premium", from: "Family"
       select "hetzner", from: "Provider"
       fill_in "Vhost Block Backend Version", with: "v0.2.2"
+      uncheck "Install OS"
       click_button "Setup VM Hosts"
 
       st = Strand.first(prog: "Vm::HostNexus")
@@ -3591,6 +3793,53 @@ RSpec.describe CloverAdmin do
       expect([vmh1.location_id, vmh2.location_id]).to eq [Location::GITHUB_RUNNERS_ID] * 2
     end
 
+    it "allows setting up bacloud vm hosts with ipv4 subnet and net6" do
+      fill_in "Hosts", with: "12345,1.2.3.4,5.6.7.8/28,2a01:4f8:10a::/64\n54321,1.2.3.5,5.6.8.0/30"
+      select "premium", from: "Family"
+      select "bacloud", from: "Provider"
+      click_button "Setup VM Hosts"
+
+      vmh1 = VmHost.first(sshable: Sshable.where(host: "1.2.3.4"))
+      vmh2 = VmHost.first(sshable: Sshable.where(host: "1.2.3.5"))
+      expect(page).to have_flash_notice("VM host setup started: #{vmh1.ubid} (bacloud 12345), #{vmh2.ubid} (bacloud 54321)")
+      expect(vmh1.provider_name).to eq "bacloud"
+      expect(vmh1.provider.server_identifier).to eq "12345"
+      expect(vmh1.assigned_subnets.map { it.cidr.to_s }).to contain_exactly("1.2.3.4/32", "5.6.7.0/28")
+      expect(vmh1.net6.to_s).to eq "2a01:4f8:10a::/64"
+      expect(vmh2.assigned_subnets.map { it.cidr.to_s }).to contain_exactly("1.2.3.5/32", "5.6.8.0/30")
+      expect(vmh2.net6).to be_nil
+      expect([vmh1.ipv6_disabled, vmh2.ipv6_disabled]).to eq [false, false]
+    end
+
+    it "allows setting up servernet vm hosts with ipv6 disabled" do
+      fill_in "Hosts", with: "12345,1.2.3.4,5.6.7.0/28"
+      select "servernet", from: "Provider"
+      check "IPv6 Disabled"
+      click_button "Setup VM Hosts"
+
+      st = Strand.first(prog: "Vm::HostNexus")
+      vmh = VmHost[st.id]
+      expect(page).to have_flash_notice("VM host setup started: #{st.ubid} (servernet 12345)")
+      expect(vmh.provider_name).to eq "servernet"
+      expect(vmh.ipv6_disabled).to be true
+      expect(vmh.net6).to be_nil
+      expect(vmh.assigned_subnets.map { it.cidr.to_s }).to contain_exactly("1.2.3.4/32", "5.6.7.0/28")
+    end
+
+    it "raises error for an invalid ipv4 subnet or net6" do
+      {
+        "12345,1.2.3.4,2a01::/64" => "invalid IPv4 subnet: 2a01::/64",
+        "12345,1.2.3.4,not-a-subnet" => "invalid IPv4 subnet: not-a-subnet",
+        "12345,1.2.3.4,5.6.7.0/28,5.6.8.0/28" => "invalid IPv6 subnet: 5.6.8.0/28",
+      }.each do |line, message|
+        visit "/setup-vm-host"
+        fill_in "Hosts", with: line
+        select "bacloud", from: "Provider"
+        expect { click_button "Setup VM Hosts" }.to raise_error(CloverError, message)
+      end
+      expect(VmHost.count).to eq 0
+    end
+
     it "raises error for an address that is not IPv4" do
       %w[not-an-ip 2a01::1].each do |host|
         visit "/setup-vm-host"
@@ -3603,7 +3852,7 @@ RSpec.describe CloverAdmin do
     end
 
     it "raises error for a malformed host line" do
-      ["1.2.3.4", ",1.2.3.4", "12345,1.2.3.4,extra"].each do |line|
+      ["1.2.3.4", ",1.2.3.4", "12345,1.2.3.4,5.6.7.0/28,2a01::/64,extra"].each do |line|
         visit "/setup-vm-host"
         fill_in "Hosts", with: "12345,1.2.3.5\n#{line}"
         select "hetzner-fsn1", from: "Location"
@@ -3805,11 +4054,11 @@ RSpec.describe CloverAdmin do
     expect(page.title).to eq "Ubicloud Admin - GithubInstallation #{us_only.ubid}"
   end
 
-  it "shows daily and weekly GitHub runner revenue through today on metal and spilled to AWS and GCP, with weeks starting on the first recorded day and only the total before it" do
+  it "shows daily and weekly GitHub runner revenue through today on metal and spilled to AWS and GCP, with weeks starting on Monday and only the total before the first recorded day" do
     rows = -> { page.all(".github-runner-revenue-table tbody tr").map { it.all("td").map(&:text) } }
 
     today = Date.new(2026, 11, 26)
-    this_week = Date.new(2026, 11, 24)
+    this_week = Date.new(2026, 11, 23)
     week_label = ->(week) { (this_week - 7 * week).to_s }
     day_label = ->(day) { (today - day).to_s }
     empty_day = ->(day) { [day_label.call(day), "$0", "$0", "$0", "$0", "$0", "-"] }
@@ -3818,15 +4067,14 @@ RSpec.describe CloverAdmin do
     expect(Date).to receive(:today).at_least(:once) { today }
     click_link "GitHub Runner Revenue"
     expect(page.title).to eq "Ubicloud Admin - GitHub Runner Revenue"
-    expect(page).to have_content "Weeks start on Tuesday."
     expect(rows.call).to eq [empty_day.call(0), empty_day.call(1), empty_day.call(2), *(3..7).map { total_only.call(day_label.call(it)) }]
 
     select "Week", from: "Period"
     click_button "Show Revenue"
-    expect(rows.call).to eq [[week_label.call(0), "$0", "$0", "$0", "$0", "$0", "-"], *(1..7).map { total_only.call(week_label.call(it)) }]
+    expect(rows.call).to eq (0..7).map { total_only.call(week_label.call(it)) }
 
     today = Date.new(2026, 12, 26)
-    this_week = Date.new(2026, 12, 22)
+    this_week = Date.new(2026, 12, 21)
     project = Project.create(name: "customer")
     resource_id = GithubInstallation.generate_uuid
     runner_rate_id = ->(family) { BillingRate.from_resource_properties("GitHubRunnerMinutes", family, "global")["id"] }
@@ -3851,9 +4099,8 @@ RSpec.describe CloverAdmin do
       *recent_weeks,
       [week_label.call(2), "$0", "$0", "$0", "$0", "$0", "-"],
       [week_label.call(3), "$1,000", "$0", "$0", "$0", "$1,000", "0.0%"],
-      [week_label.call(4), "$0", "$0", "$0", "$0", "$0", "-"],
-      total_only.call(week_label.call(5), "$500"),
-      *(6..7).map { total_only.call(week_label.call(it)) },
+      total_only.call(week_label.call(4), "$500"),
+      *(5..7).map { total_only.call(week_label.call(it)) },
     ]
 
     fill_in "Count", with: "2"
@@ -3882,6 +4129,15 @@ RSpec.describe CloverAdmin do
       total_only.call(day_label.call(33), "$500"),
       *(34..59).map { total_only.call(day_label.call(it)) },
     ]
+
+    today = Date.new(2026, 12, 27)
+    visit "/github-runner-revenue?period=week&count=2"
+    expect(rows.call).to eq recent_weeks
+
+    today = Date.new(2026, 12, 28)
+    create_record.call(runner_rate_id.call("standard-2"), 0, 800000)
+    visit "/github-runner-revenue?period=week&count=2"
+    expect(rows.call).to eq [["2026-12-28", "$1,000", "$0", "$0", "$0", "$1,000", "0.0%"], recent_weeks.first]
   end
 
   it "shows metal VMs that waited for capacity longer than one minute, oldest first" do
@@ -4029,23 +4285,66 @@ RSpec.describe CloverAdmin do
     assigned_addr.destroy
     archived_vm.destroy
 
+    start_time = (Time.now - 60 * 60).utc.strftime("%Y-%m-%d %H:%M:%S")
+    end_time = (Time.now + 60 * 60).utc.strftime("%Y-%m-%d %H:%M:%S")
     visit "/vm-by-ipv4"
     fill_in "ips", with: "172.16.0.1, 172.16.1.1,,invalid-ip"
-    fill_in "days", with: "10"
+    fill_in "Start (UTC)", with: start_time
+    fill_in "End (UTC)", with: end_time
     click_button "Show Virtual Machines"
 
     expect(page).to have_content("active-vm")
     expect(page).to have_content("archived-vm")
-    expect(page).to have_field("days", with: "10")
+    expect(page).to have_field("Start (UTC)", with: start_time)
+    expect(page).to have_field("End (UTC)", with: end_time)
   end
 
   it "shows a message when no data available" do
     visit "/vm-by-ipv4"
+    start_time = Time.parse("#{find_field("Start (UTC)").value} UTC")
+    end_time = Time.parse("#{find_field("End (UTC)").value} UTC")
+    expect(end_time).to be_within(5).of(Time.now)
+    expect(end_time - start_time).to eq 6 * 60 * 60
+
     fill_in "ips", with: "172.16.0.1, 172.16.1.1,,invalid-ip"
     click_button "Show Virtual Machines"
 
     expect(page).to have_content("No data available for Virtual Machines table")
-    expect(page).to have_field("days", with: "5")
+  end
+
+  it "rejects time ranges that are longer than 6 hours or not positive" do
+    visit "/vm-by-ipv4"
+    fill_in "ips", with: "172.16.0.1"
+    fill_in "Start (UTC)", with: "2026-12-18 00:00:00"
+    fill_in "End (UTC)", with: "2026-12-18 06:00:01"
+    click_button "Show Virtual Machines"
+
+    expect(page).to have_flash_error("End time must be after start time, and the time range must be at most 6 hours")
+    expect(page).to have_no_content("No data available for Virtual Machines table")
+    expect(page).to have_field("End (UTC)", with: "2026-12-18 06:00:01")
+
+    fill_in "End (UTC)", with: "2026-12-18 00:00:00"
+    click_button "Show Virtual Machines"
+    expect(page).to have_flash_error("End time must be after start time, and the time range must be at most 6 hours")
+  end
+
+  it "reads times with a time zone and converts them to UTC" do
+    visit "/vm-by-ipv4"
+    fill_in "ips", with: "172.16.0.1"
+    fill_in "Start (UTC)", with: "2026-12-18T03:00:00+03:00"
+    fill_in "End (UTC)", with: "2026-12-18T06:00:00Z"
+    click_button "Show Virtual Machines"
+
+    expect(page).to have_content("No data available for Virtual Machines table")
+    expect(page).to have_field("Start (UTC)", with: "2026-12-18 00:00:00")
+    expect(page).to have_field("End (UTC)", with: "2026-12-18 06:00:00")
+  end
+
+  it "raises for invalid times" do
+    visit "/vm-by-ipv4"
+    fill_in "ips", with: "172.16.0.1"
+    fill_in "Start (UTC)", with: "invalid"
+    expect { click_button "Show Virtual Machines" }.to raise_error CloverError, "Invalid start or end time"
   end
 
   describe "theme" do
@@ -4998,15 +5297,15 @@ RSpec.describe CloverAdmin do
 
     visit "/unpaid-invoices"
     expect(page.all("#unpaid-invoices-search option").map(&:text)).to eq ["2026-09", "2026-08"]
-    expect(page.all(".unpaid-invoice-table thead th").map(&:text)).to eq ["Invoice", "Name", "Email", "Amount", "Current Usage", "Unpaid Invoices", "Failed Charges", "Charge"]
+    expect(page.all(".unpaid-invoice-table thead th").map(&:text)).to eq ["Invoice", "Name", "Email", "Amount", "Current Usage", "Unpaid Invoices", "Failed Charges", "Charge", "Final Reminder"]
     expect(rows.call).to eq [
-      ["2609-other", "Other", "billing@other.com", "$1,250.00", "$0.00", "1", "2", ""],
-      ["2609-acme", "ACME", "billing@acme.com", "$10.50", "$1.53", "2", "0", ""],
+      ["2609-other", "Other", "billing@other.com", "$1,250.00", "$0.00", "1", "2", "", ""],
+      ["2609-acme", "ACME", "billing@acme.com", "$10.50", "$1.53", "2", "0", "", ""],
     ]
 
     select "2026-08", from: "Month"
     click_button "Search"
-    expect(rows.call).to eq [["2608-acme", "ACME", "billing@acme.com", "$7.00", "$1.53", "2", "0", ""]]
+    expect(rows.call).to eq [["2608-acme", "ACME", "billing@acme.com", "$7.00", "$1.53", "2", "0", "", ""]]
 
     # A valid month without unpaid invoices shows no data
     visit "/unpaid-invoices?month=2026-07"
@@ -5023,6 +5322,26 @@ RSpec.describe CloverAdmin do
     within(".unpaid-invoice-table tbody tr:first-child") { click_button "Charge" }
     expect(page).to have_flash_notice("Invoice charged")
     expect(page.title).to eq "Ubicloud Admin - Invoice #{other_sep.ubid}"
+  end
+
+  it "sends a final reminder for an unpaid invoice and shows its deadline on the unpaid invoices page" do
+    invoice = Invoice.create(project: Project.create(name: "acme"), invoice_number: "2611-acme", begin_time: Time.utc(2026, 11), end_time: Time.utc(2026, 12),
+      content: {cost: 10.5, subtotal: 10.5, credit: 0, discount: 0, resources: [], billing_info: {name: "ACME", email: "billing@acme.com", country: "NL"}})
+    path = "/model/Invoice/#{invoice.ubid}/send_final_reminder"
+
+    visit "/unpaid-invoices"
+    expect(Clog).to receive(:emit).with("Invoice final reminder sent", {invoice_final_reminder_sent: {ubid: invoice.ubid, admin: "admin"}}).and_call_original
+    click_button "Send Final Reminder"
+    expect(page).to have_flash_notice("Final reminder sent for 2611-acme")
+    expect(page).to have_current_path("/unpaid-invoices?month=2026-11")
+    deadline = invoice.reload.content["final_reminder_deadline"]
+    expect(Time.new(deadline)).to be_within(60 * 60).of(Time.now + 48 * 60 * 60)
+    expect(page.find(".unpaid-invoice-table tbody td:last-child").text).to eq "Deadline: #{deadline}"
+    expect(Mail::TestMailer.deliveries.first.to).to eq ["billing@acme.com"]
+    expect(Strand[invoice.id].prog).to eq "UnpaidInvoiceSuspension"
+
+    # Action is unavailable once the final reminder is sent
+    expect { visit path }.to raise_error(RuntimeError, "admin route not handled: #{path}")
   end
 
   it "lists completed prepayments from the Stripe payment link" do

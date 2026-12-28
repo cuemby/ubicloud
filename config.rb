@@ -59,6 +59,9 @@ module Config
   override :clover_allow_account_creation, true, bool
   override :clover_admin_development_no_webauthn, false, bool
   override :clover_admin_links_to_clover, false, bool
+  optional :clover_admin_oidc_provider_id, uuid
+  override :clover_admin_oidc_groups, "", array(string)
+  override :clover_admin_oidc_viewer_groups, "", array(string)
   optional :clover_runtime_token_secret, base64, clear: true
   optional :kms_decrypt_clover_column_encryption_key_with_arn, string
   optional :kms_decrypt_clover_column_encryption_key_with_gcp_kms_key, string
@@ -180,6 +183,8 @@ module Config
   override :github_runner_aws_spill_threshold_seconds, 30, int
   override :github_runner_aws_spill_vcpu_capacity, 100, int
   override :github_runner_aws_spill_installation_capacity, 50, int
+  override :aws_terminate_instances_interval_seconds, 10, int
+  override :aws_terminate_instances_batch_size, 200, int
   # 0 disables the limit on unallocated runner VMs
   override :github_runner_allocation_slots, 1000, int
 
@@ -216,9 +221,6 @@ module Config
 
   # Puma
   override :puma_worker_refresh_deadline, 80, float
-
-  # Spdk
-  override :spdk_version, "v23.09-ubi-0.3", string
 
   # Vhost Block Backend
   override :vhost_block_backend_version, "v0.7.0", string
@@ -304,7 +306,7 @@ module Config
   optional :deleted_record_archive_bucket, string
   optional :deleted_record_archive_access_key, string, clear: true
   optional :deleted_record_archive_secret_key, string, clear: true
-  override :deleted_record_archive_window_seconds, 60 * 60, int
+  override :deleted_record_archive_window_seconds, 60 * 10, int
 
   # Ubicloud Images (R2)
   optional :ubicloud_images_r2_bucket_name, string

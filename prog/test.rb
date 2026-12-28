@@ -109,17 +109,12 @@ class Prog::Test < Prog::Base
     fail "failure"
   end
 
-  label def bud_failer
-    bud self.class, frame, :failer
-    hop_reaper
-  end
-
-  label def short_napper
-    nap(12)
-  end
-
   label def napper
     nap(123)
+  end
+
+  label def zero_napper
+    nap(0)
   end
 
   label def late_signal_napper
@@ -142,16 +137,6 @@ class Prog::Test < Prog::Base
 
   label def invalid_hop_target
     dynamic_hop :black_hole
-  end
-
-  label def bud_short_napper
-    bud self.class, frame, :short_napper
-    hop_reaper
-  end
-
-  label def bud_short_nappers
-    2.times { bud self.class, frame, :short_napper }
-    hop_reaper
   end
 
   label def bud_napper
@@ -248,6 +233,14 @@ class Prog::Test < Prog::Base
     nap(123)
   end
 
+  label def start_transaction_hopper
+    start_transaction { hop_hop_exit }
+  end
+
+  label def start_transaction_no_flow_control
+    start_transaction {}
+  end
+
   label def deferred_transaction_hopper
     Clog.emit("deferred_transaction_hopper outside transaction")
     start_transaction do
@@ -256,12 +249,42 @@ class Prog::Test < Prog::Base
     end
   end
 
+  label def deferred_transaction_direct_hopper
+    Clog.emit("deferred_transaction_direct_hopper outside transaction")
+    hop_hop_exit
+  end
+
+  label def deferred_transaction_popper
+    Clog.emit("deferred_transaction_popper outside transaction")
+    pop({msg: "popped"})
+  end
+
   label def deferred_transaction_no_flow_control
     start_transaction {}
+  end
+
+  label def deferred_transaction_invalid_transaction
+    DB.transaction { nap 1 }
+  end
+
+  label def deferred_transaction_nested_label
+    deferred_transaction_napper
   end
 
   label def deferred_transaction_decrement_semaphore
     decr_test_semaphore
     nap 1
+  end
+
+  label def deferred_transaction_invalid_insert
+    DB[:semaphore].insert(id: Semaphore.generate_uuid, strand_id: strand.id, name: "test_semaphore") && nap(1)
+  end
+
+  label def deferred_transaction_invalid_update
+    strand.this.update(label: "deferred_transaction_invalid_update") && nap(1)
+  end
+
+  label def deferred_transaction_invalid_delete
+    DB[:semaphore].where(strand_id: strand.id).delete && nap(1)
   end
 end

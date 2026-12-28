@@ -10,29 +10,25 @@ require_relative "storage_path"
 require_relative "vhost_block_backend"
 
 class KeyRotation
-  FORMATS = [:spdk, :config_v1, :config_v2].freeze
+  FORMATS = [:config_v1, :config_v2].freeze
 
-  attr_reader :path, :file_format, :user, :stale_spdk_key
+  attr_reader :path, :file_format, :user
 
   def self.build_from_vm(vm_name, params)
     sp = StoragePath.new(vm_name, params["storage_device"] || DEFAULT_STORAGE_DEVICE, params["disk_index"])
-    version = params["vhost_block_backend_version"]
-    if version.nil?
-      new(sp.data_encryption_key, :spdk, vm_name)
-    elsif VhostBlockBackend.new(version).config_v2?
-      new(sp.vhost_backend_secrets_config, :config_v2, vm_name, stale_spdk_key: sp.data_encryption_key)
+    if VhostBlockBackend.new(params["vhost_block_backend_version"]).config_v2?
+      new(sp.vhost_backend_secrets_config, :config_v2, vm_name)
     else
-      new(sp.vhost_backend_config, :config_v1, vm_name, stale_spdk_key: sp.data_encryption_key)
+      new(sp.vhost_backend_config, :config_v1, vm_name)
     end
   end
 
-  def initialize(path, file_format, user = nil, stale_spdk_key: nil)
+  def initialize(path, file_format, user = nil)
     fail "unknown key file format: #{file_format}" unless FORMATS.include?(file_format)
 
     @path = path
     @file_format = file_format
     @user = user
-    @stale_spdk_key = stale_spdk_key
   end
 
   def backup(old_kek)
@@ -40,7 +36,6 @@ class KeyRotation
   end
 
   def rotate(old_kek, new_kek)
-    remove_stale_spdk_key
     source = backup_path(old_kek)
     new = "#{@path}.new"
 
@@ -65,27 +60,19 @@ class KeyRotation
   end
 
   def rewrap(source, old_kek, new_kek)
-    case @file_format
-    when :spdk then rewrap_spdk(source, old_kek, new_kek)
-    when :config_v1 then rewrap_v1(source, old_kek, new_kek)
-    else rewrap_v2(source, old_kek, new_kek)
+    if @file_format == :config_v1
+      rewrap_v1(source, old_kek, new_kek)
+    else
+      rewrap_v2(source, old_kek, new_kek)
     end
   end
 
   def plaintexts(path, kek)
-    case @file_format
-    when :spdk then read_dek_spdk(path, kek)
-    when :config_v1 then read_dek_v1(path, kek)
-    else secrets_v2(path, kek)
+    if @file_format == :config_v1
+      read_dek_v1(path, kek)
+    else
+      secrets_v2(path, kek)
     end
-  end
-
-  def rewrap_spdk(source, old_kek, new_kek)
-    StorageKeyEncryption.new(new_kek).encrypted_dek_json(read_dek_spdk(source, old_kek))
-  end
-
-  def read_dek_spdk(path, kek)
-    StorageKeyEncryption.new(kek).read_encrypted_dek(path)
   end
 
   def rewrap_v1(source, old_kek, new_kek)
@@ -128,13 +115,6 @@ class KeyRotation
     inline = secret.dig("source", "inline")
     fail "config-v2 secret #{name} has no inline value" unless inline
     StorageKeyEncryption.aes256gcm_decrypt(kek_key, name, Base64.strict_decode64(inline))
-  end
-
-  def remove_stale_spdk_key
-    return unless @stale_spdk_key && File.exist?(@stale_spdk_key)
-
-    rm_if_exists(@stale_spdk_key)
-    sync_parent_dir(@stale_spdk_key)
   end
 
   def write_file(path, content)

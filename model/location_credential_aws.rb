@@ -17,8 +17,9 @@ class LocationCredentialAws < Sequel::Model
     end
   end
 
-  def client
-    @client ||= Aws::EC2::Client.new(region: location.name, credentials:)
+  def client(retry_limit: 3, **options)
+    @clients ||= {}
+    @clients[[retry_limit, options]] ||= Aws::EC2::Client.new(region: location.name, credentials:, retry_limit:, **options)
   end
 
   def iam_client

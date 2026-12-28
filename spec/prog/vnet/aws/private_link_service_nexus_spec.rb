@@ -38,7 +38,7 @@ RSpec.describe Prog::Vnet::Aws::PrivateLinkServiceNexus do
     aws_credentials = Aws::Credentials.new("stubbed-akid", "stubbed-secret")
     allow(Aws::Credentials).to receive(:new).with("stubbed-akid", "stubbed-secret").and_return(aws_credentials)
     allow(Aws::ElasticLoadBalancingV2::Client).to receive(:new).with(credentials: aws_credentials, region: "us-west-2").and_return(elbv2)
-    allow(Aws::EC2::Client).to receive(:new).with(credentials: aws_credentials, region: "us-west-2").and_return(ec2)
+    allow(Aws::EC2::Client).to receive(:new).with(credentials: aws_credentials, region: "us-west-2", retry_limit: 3).and_return(ec2)
   end
 
   def port(number)
@@ -54,7 +54,7 @@ RSpec.describe Prog::Vnet::Aws::PrivateLinkServiceNexus do
   end
 
   # What AWS reports for an endpoint service configuration.
-  def service_configuration(service_id: "vpce-svc-0123456789abcdef0", state: "Available", private_dns_name: nil, dns: nil, acceptance_required: true, regions: [], closed_regions: [])
+  def service_configuration(service_id: "vpce-svc-0123456789abcdef0", state: "Available", private_dns_name: nil, dns: nil, acceptance_required: true, regions: [].freeze, closed_regions: [].freeze)
     supported_regions = regions.map { {region: it, service_state: "Available"} } + closed_regions.map { {region: it, service_state: "Closed"} }
     {service_id:, service_name: "com.amazonaws.vpce.us-west-2.#{service_id}", service_state: state,
      acceptance_required:, supported_regions:, private_dns_name:, private_dns_name_configuration: dns}

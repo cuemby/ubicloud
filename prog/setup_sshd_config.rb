@@ -6,6 +6,10 @@ class Prog::SetupSshdConfig < Prog::Base
 
   frame_reader :target_folder
 
+  def transaction_around_run?
+    false
+  end
+
   # Entry label for a machine whose rhizome may not have the program yet.
   label def install_rhizome
     pop "sshable is gone" unless sshable
@@ -27,6 +31,12 @@ class Prog::SetupSshdConfig < Prog::Base
   # connection shows that it still accepts the control plane.
   label def verify
     sshable.start_fresh_session { sshable.cmd("true", session: it) }
+    hop_record_host_keys
+  end
+
+  label def record_host_keys
+    allow_database_modifications!
+    sshable.check_for_new_host_keys
     pop "configured sshd"
   end
 end

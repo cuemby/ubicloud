@@ -223,6 +223,11 @@ task "route_spec" do
   sh({"RUBYOPT" => "-w", "RACK_ENV" => "test", "FORCE_AUTOLOAD" => "1", "PROCESS_TYPE" => "web", "CHECK_HTTP_REQUEST_INSIDE_TRANSACTION" => "1"}, "bundle", "exec", "turbo_tests", "-n", nproc.call, "spec/routes")
 end
 
+desc "Run admin site OIDC login tests, with the feature enabled"
+task "admin_oidc_spec" do
+  sh({"RUBYOPT" => "-w", "RACK_ENV" => "test", "FORCE_AUTOLOAD" => "1", "ADMIN_URL" => "http://admin.ubicloud.com", "CLOVER_ADMIN_OIDC_PROVIDER_ID" => "54b7c03d-b5c8-8016-83ef-13573fa9c51f", "CLOVER_ADMIN_OIDC_GROUPS" => "admins", "CLOVER_ADMIN_OIDC_VIEWER_GROUPS" => "viewers"}, "bundle", "exec", "rspec", "spec/routes/web/admin/oidc_auth_test.rb")
+end
+
 desc "Run rhizome (data plane) tests"
 task "rhizome_spec" do
   sh "COVERAGE=rhizome RUBYOPT=-r./spec/coverage_helper.rb bundle exec rspec -O /dev/null rhizome"
@@ -287,6 +292,8 @@ task :respirate_smoke_test do
   # 8-way partition, but only 7 processes. This simulates a crash/apoptosis
   # in a respirate process, checking that other processes pick up the slack.
   sh(RbConfig.ruby, "spec/respirate_smoke_test.rb", "8", "7")
+
+  sh(RbConfig.ruby, "spec/aws_instance_terminator_smoke_test.rb")
 end
 
 desc "Report associations that can be removed and association options that should be added"
@@ -443,12 +450,6 @@ task "build-sdk-gem" do
   sh("cd sdk/ruby && gem build ubicloud.gemspec")
 end
 
-desc "Emit assets before deploying"
-task "assets:precompile" do
-  sh("npm", "install")
-  sh("npm", "run", "prod")
-end
-
 desc "Open a new shell allowing use of by for speeding up tests"
 task "by" do
   by_path = "bin/by"
@@ -480,8 +481,8 @@ namespace :linter do
 
   desc "Run Herb linter and formatter"
   task :erb_formatter do
-    sh "npm run format-erb"
-    # sh "npm run lint-erb"
+    sh "npx @herb-tools/formatter >/dev/null 2>&1"
+    # sh "npx @herb-tools/linter --no-color --fix --fix-unsafely"
   end
 
   desc "Run golangci-lint"

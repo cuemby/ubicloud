@@ -206,23 +206,15 @@ RSpec.describe Prog::Test::HetznerServer do
   end
 
   describe "#verify_storage_files_purged" do
-    it "succeeds if /var/storage and /var/storage/vhost are empty" do
+    it "succeeds if /var/storage has no disks" do
       expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage").and_return("vhost\nimages\ndevices\n")
-      expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage/vhost").and_return("")
       expect { hs_test.verify_storage_files_purged }.to hop("verify_slices_purged")
     end
 
     it "fails if /var/storage has disks" do
-      expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage").and_return("vhost\nimages\ndevices\ndisk1\ndisk2\n")
+      expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage").and_return("images\ndevices\ndisk1\ndisk2\n")
       expect { hs_test.verify_storage_files_purged }.to hop("failed")
       expect(strand.reload.exitval).to eq({"msg" => "VM disks not empty: [\"disk1\", \"disk2\"]"})
-    end
-
-    it "fails if /var/storage/vhost has files" do
-      expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage").and_return("vhost\nimages\ndevices\n")
-      expect(hs_test.vm_host.sshable).to receive(:_cmd).with("sudo ls -1 /var/storage/vhost").and_return("file1\nfile2\n")
-      expect { hs_test.verify_storage_files_purged }.to hop("failed")
-      expect(strand.reload.exitval).to eq({"msg" => "vhost directory not empty: [\"file1\", \"file2\"]"})
     end
   end
 
@@ -251,7 +243,7 @@ RSpec.describe Prog::Test::HetznerServer do
       expect(strand.reload.exitval).to eq({"msg" => "used_cores is expected to be 0, actual: 5"})
     end
 
-    it "allows the SPDK-reserved cores to remain in used_cores" do
+    it "allows the io cores to remain in used_cores" do
       2.times { |i| VmHostCpu.create(vm_host_id: vm_host.id, cpu_number: i, io: true) }
       vm_host.update(used_cores: 1)
       refresh_frame(hs_test, new_values: {"available_storage_gib" => 860})

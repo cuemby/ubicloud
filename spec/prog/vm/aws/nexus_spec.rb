@@ -57,6 +57,8 @@ RSpec.describe Prog::Vm::Aws::Nexus do
 
   let(:client) { Aws::EC2::Client.new(stub_responses: true) }
 
+  let(:destroy_client) { Aws::EC2::Client.new(stub_responses: true) }
+
   let(:iam_client) { Aws::IAM::Client.new(stub_responses: true) }
 
   let(:user_data) {
@@ -89,7 +91,9 @@ RSpec.describe Prog::Vm::Aws::Nexus do
   end
 
   before do
-    allow(Aws::EC2::Client).to receive(:new).with(credentials: anything, region: "us-west-2").and_return(client)
+    destroy_client
+    allow(Aws::EC2::Client).to receive(:new).with(credentials: anything, region: "us-west-2", retry_limit: 3).and_return(client)
+    allow(Aws::EC2::Client).to receive(:new).with(credentials: anything, region: "us-west-2", retry_limit: 0).and_return(destroy_client)
     allow(Aws::IAM::Client).to receive(:new).with(credentials: anything, region: "us-west-2").and_return(iam_client)
   end
 
@@ -952,10 +956,7 @@ RSpec.describe Prog::Vm::Aws::Nexus do
         .and change(client, :api_requests)
         .to(include(a_hash_including(
           operation_name: :describe_instances,
-          params: a_hash_including(filters: [
-            {name: "instance-id", values: ["i-0123456789abcdefg"]},
-            {name: "tag:Ubicloud", values: ["true"]},
-          ]),
+          params: a_hash_including(filters: [{name: "instance-id", values: ["i-0123456789abcdefg"]}]),
         )))
     end
 
@@ -1063,10 +1064,7 @@ RSpec.describe Prog::Vm::Aws::Nexus do
         .and change(client, :api_requests)
         .to(include(a_hash_including(
           operation_name: :describe_instances,
-          params: a_hash_including(filters: [
-            {name: "instance-id", values: ["i-0123456789abcdefg"]},
-            {name: "tag:Ubicloud", values: ["true"]},
-          ]),
+          params: a_hash_including(filters: [{name: "instance-id", values: ["i-0123456789abcdefg"]}]),
         )))
         .and change { vm.reload.cores }.to(1)
     end
@@ -1274,14 +1272,14 @@ RSpec.describe Prog::Vm::Aws::Nexus do
     end
 
     it "hops to cleanup_roles if there is no aws_instance" do
-      expect(client).not_to receive(:terminate_instances)
+      expect(destroy_client).not_to receive(:terminate_instances)
       expect { nx.destroy }.to hop("cleanup_roles")
     end
 
     it "terminates an instance launched without an aws_instance" do
-      client.stub_responses(:describe_instances, reservations: [{instances: [{instance_id: "i-0123456789abcdefg"}]}])
-      expect(client).to receive(:describe_instances).with({filters: [{name: "client-token", values: ["#{vm.id}-#{vm.family}"]}]}).and_call_original
-      expect(client).to receive(:terminate_instances).with({instance_ids: ["i-0123456789abcdefg"]})
+      destroy_client.stub_responses(:describe_instances, reservations: [{instances: [{instance_id: "i-0123456789abcdefg"}]}])
+      expect(destroy_client).to receive(:describe_instances).with({filters: [{name: "client-token", values: ["#{vm.id}-#{vm.family}"]}]}).and_call_original
+      expect(destroy_client).to receive(:terminate_instances).with({instance_ids: ["i-0123456789abcdefg"]})
       expect { nx.destroy }.to hop("cleanup_roles")
     end
   end
@@ -1289,9 +1287,81 @@ RSpec.describe Prog::Vm::Aws::Nexus do
   describe "#destroy", "with aws_instance" do
     it "deletes the instance" do
       aws_instance
-      expect(client).to receive(:terminate_instances).with({instance_ids: ["i-0123456789abcdefg"]})
+      expect(destroy_client).to receive(:terminate_instances).with({instance_ids: ["i-0123456789abcdefg"]})
       expect { nx.destroy }.to hop("cleanup_roles")
       expect(aws_instance).not_to exist
+    end
+
+    it "extends the deadline up to an hour after the first throttle and naps if AWS throttles the termination" do
+      now = Time.now.floor
+      expect(Time).to receive(:now).at_least(:once) { now }
+      aws_instance
+      destroy_client.stub_responses(:terminate_instances, "RequestLimitExceeded")
+      nx.before_destroy
+
+      now += 4 * 60
+      first_throttle = now
+      expect { nx.destroy }.to nap(30..90)
+      expect(nx.deadline_target).to be_nil
+      expect(Time.new(nx.deadline_at)).to eq(first_throttle + 10 * 60)
+      expect(aws_instance).to exist
+
+      now += 55 * 60
+      expect { nx.destroy }.to nap(30..90)
+      expect(Time.new(nx.deadline_at)).to eq(first_throttle + 60 * 60)
+    end
+
+    it "hands a runner over to the batch terminator" do
+      vm.update(unix_user: "runneradmin")
+      aws_instance
+      expect { nx.destroy }.to hop("wait_instance_terminated")
+      expect(aws_instance).to exist
+      expect(vm.reload.values[:display_state]).to eq("deleting")
+      expect(Aws::EC2::Client).not_to have_received(:new)
+    end
+  end
+
+  describe "#wait_instance_terminated" do
+    it "extends the deadline and naps while waiting for termination" do
+      st
+      now = Time.now.floor
+      expect(Time).to receive(:now).at_least(:once) { now }
+      expect { nx.wait_instance_terminated }.to nap(5 * 60)
+      expect(Time.new(st.stack.first["deadline_at"])).to eq(now + 15 * 60)
+
+      now += 14 * 60
+      expect { nx.wait_instance_terminated }.to nap(5 * 60)
+      expect(Time.new(st.stack.first["deadline_at"])).to eq(now + 15 * 60)
+      expect(st.stack.first["deadline_target"]).to be_nil
+    end
+
+    it "destroys the aws_instance row, detaches nics, and exits when terminated" do
+      aws_instance
+      nics = vm.nics
+      expect(nics).not_to be_empty
+      nx.incr_instance_terminated
+
+      expect { nx.wait_instance_terminated }.to exit({"msg" => "vm destroyed"})
+
+      expect(aws_instance).not_to exist
+      expect(vm.exists?).to be false
+      nics.each do |nic|
+        expect(nic.reload.vm_id).to be_nil
+        expect(Semaphore.where(strand_id: nic.id, name: "destroy").count).to eq(1)
+      end
+      expect(client.api_requests).to be_empty
+      expect(destroy_client.api_requests).to be_empty
+    end
+
+    it "keeps waiting when a second destroy semaphore is set" do
+      aws_instance
+      st.update(label: "wait_instance_terminated")
+      Semaphore.incr(st.id, :destroying)
+      vm.incr_destroy
+
+      expect(st.unsynchronized_run).to be_a(Prog::Base::Nap)
+      expect(st.reload.label).to eq("wait_instance_terminated")
+      expect(aws_instance).to exist
     end
   end
 

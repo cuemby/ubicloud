@@ -338,7 +338,11 @@ class CloverAdmin < Roda
     semaphores.map { "#{klass.name} - #{it}" }
   end.freeze
 
+  # POST paths still allowed for read-only (viewer) admin accounts.
+  VIEWER_ALLOWED_POST_PATHS = ["/theme/"].freeze
+
   skip_webauthn_requirement = Config.development? && Config.clover_admin_development_no_webauthn?
+  admin_oidc_provider_id = Config.clover_admin_oidc_provider_id
 
   plugin :rodauth, route_csrf: true do
     enable :argon2, :login, :logout, :webauthn, :change_password, :close_account, :internal_request,
@@ -373,13 +377,86 @@ class CloverAdmin < Roda
     webauthn_user_ids_table :admin_webauthn_user_id
     login_column :login
     audit_logging_table :admin_account_authentication_audit_log
+    # simplecov:disable
+    if admin_oidc_provider_id
+      enable :omniauth
+      omniauth_identities_table :admin_account_identities
+
+      require_relative "vendor/omniauth_oidc"
+      omniauth_provider :oidc
+
+      auth_class_eval do
+        def route_omniauth!
+          id = Config.clover_admin_oidc_provider_id
+          if request.path_info.match?(%r{\A/auth/#{UBID.from_uuidish(id)}(?:/callback)?\z}) &&
+              (provider = OidcProvider[id])
+            request.env["clover.oidc_provider"] = provider
+          end
+
+          super
+        end
+
+        # OmniAuth uses rack.session, but the admin session uses a separate env key.
+        def set_omniauth_session
+          rack_session = request.env["rack.session"]
+          request.env["rack.session"] = session
+          yield
+        ensure
+          request.env["rack.session"] = rack_session
+        end
+      end
+
+      login_form_footer do
+        footer = super()
+        if (provider = OidcProvider[admin_oidc_provider_id])
+          uri = URI(provider.url)
+          uri.path = ""
+          scope.content_security_policy.add_form_action(uri.to_s)
+          footer += scope.form({action: "/auth/#{provider.ubid}", method: :post}, button: "Login with #{provider.display_name}")
+        end
+        footer
+      end
+
+      # Admin access is granted only to members of the configured IdP groups,
+      # checked before an identity or account is created.
+      before_omniauth_callback_route do
+        groups = omniauth_info["groups"]
+        unless omniauth_email && (Array(groups) & (Config.clover_admin_oidc_groups + Config.clover_admin_oidc_viewer_groups)).any?
+          provider = request.env["clover.oidc_provider"]
+          Clog.emit("Admin OIDC login rejected", {admin_oidc_login_rejected: {email: omniauth_email, groups:, groups_claim: provider.groups_claim, group_prefix: provider.group_prefix}})
+          set_redirect_error_flash "Your account is not allowed to access the admin site"
+          redirect "/login"
+        end
+      end
+
+      omniauth_failure_redirect "/login"
+      omniauth_on_failure do
+        Clog.emit("Admin OIDC login failed", {admin_oidc_login_failed: {omniauth_error_type:, omniauth_error: omniauth_error.message}})
+        super()
+      end
+
+      # Accounts created by OIDC login have no password, and must not be able
+      # to set one, as password logins skip the IdP group checks.
+      change_password_requires_password? true
+
+      after_login do
+        if omniauth_auth && (Array(omniauth_info["groups"]) & Config.clover_admin_oidc_groups).empty?
+          session["admin_viewer"] = true
+        end
+      end
+    end
+    # simplecov:enable
 
     # simplecov:disable
     unless skip_webauthn_requirement
-      # simplecov:enable
       login_redirect do
-        uses_two_factor_authentication? ? "/webauthn-auth" : "/webauthn-setup"
+        if admin_oidc_provider_id && authenticated_by.include?("omniauth")
+          "/"
+        else
+          uses_two_factor_authentication? ? "/webauthn-auth" : "/webauthn-setup"
+        end
       end
+      # simplecov:enable
 
       remove_webauthn_key do |webauthn_id|
         @_webauthn_credential_id = webauthn_id
@@ -620,11 +697,7 @@ class CloverAdmin < Roda
         param :resources, typecast: [:array!, :nonempty_str], type: :checkboxset, options: resources, value: resources, tag_wrapper: :div, required: nil
         run do |obj, selected|
           DB.transaction do
-            if selected.include?("runners")
-              runner_ids = obj.runners_dataset.select(:id)
-              GithubRunner.incr_skip_deregistration(runner_ids)
-              GithubRunner.incr_destroy(runner_ids)
-            end
+            GithubRunner.force_stop(obj.runners_dataset.select(:id)) if selected.include?("runners")
             GithubRepository.incr_destroy(obj.repositories_dataset.select(:id)) if selected.include?("repositories")
             GithubActiveWorkflowRun.incr_destroy(obj.active_workflow_runs_dataset.select(:id)) if selected.include?("active_workflow_runs")
             obj.destroy_private_subnets if selected.include?("private_subnets")
@@ -695,6 +768,12 @@ class CloverAdmin < Roda
         type :form
         run(&:provision_spare_runner)
       end
+
+      action "destroy", "Destroy Runner" do
+        flash "Destroy scheduled for GithubRunner"
+        allow_if(&:spare_runner_provisioned_set?)
+        run(&:incr_destroy)
+      end
     end
 
     model Invoice do
@@ -722,6 +801,18 @@ class CloverAdmin < Roda
             request.scope.flash["error"] = "Invoice couldn't be charged"
             request.redirect("/model/Invoice/#{obj.ubid}")
           end
+        end
+      end
+
+      action "send_final_reminder", "Send Final Reminder" do
+        pass_request!
+        allow_if { it.status == "unpaid" && !it.content["final_reminder_deadline"] }
+        run do |obj, request:|
+          Prog::UnpaidInvoiceSuspension.assemble(obj)
+          scope = request.scope
+          Clog.emit("Invoice final reminder sent", {invoice_final_reminder_sent: {ubid: obj.ubid, admin: scope.rodauth.account_from_session[:login]}})
+          scope.flash["notice"] = "Final reminder sent for #{obj.invoice_number}"
+          request.redirect("/unpaid-invoices?month=#{obj.begin_time.utc.strftime("%Y-%m")}")
         end
       end
 
@@ -768,6 +859,24 @@ class CloverAdmin < Roda
         param :status, typecast: :nonempty_str!, type: "select", options: INVOICE_STATUSES, value: :status.to_proc
         run do |obj, status|
           obj.update(status:)
+        end
+      end
+    end
+
+    model MinioCluster do
+      action "recreate_server_vm", "Recreate Server VM" do
+        flash "VM recreation scheduled for MinioServer"
+        pass_request!
+        options = ->(obj) { obj.servers(eager: :cluster).map { ["#{it.hostname} (#{it.ubid})", it.ubid] } }
+        param(:minio_server, typecast: :ubid_uuid!, type: "select", add_blank: true, required: true, options:)
+        param(:minio_server_confirmation, typecast: :ubid_uuid!, type: "select", add_blank: true, required: true, options:)
+        param(:boot_image, typecast: :nonempty_str, type: "select", add_blank: "keep the current image", required: nil, options: Prog::Minio::RecreateVm::BOOT_IMAGES)
+        run do |obj, minio_server_id, minio_server_confirmation_id, boot_image, request:|
+          fail CloverError.new(400, "InvalidRequest", "Minio server confirmation does not match") unless minio_server_id == minio_server_confirmation_id
+          Prog::Minio::RecreateVm.assemble(obj.servers_dataset.with_pk!(minio_server_id).id, boot_image:)
+        rescue RuntimeError, Excon::Error => e
+          request.scope.flash["error"] = e.message
+          request.redirect("/model/MinioCluster/#{obj.ubid}")
         end
       end
     end
@@ -1160,11 +1269,48 @@ class CloverAdmin < Roda
         run(&:power_on)
       end
 
+      action "enable_rescue", "Enable Rescue" do
+        flash "Rescue system enabled for the next boot of VmHost"
+        allow_if { it.provider_name == HostProvider::HETZNER_PROVIDER_NAME }
+        param :hetzner_ssh_public_key,
+          typecast: :nonempty_str!,
+          type: "select",
+          label: "SSH key",
+          add_blank: true,
+          options: ->(obj) { obj.provider.api.ssh_keys.map { ["#{it["name"]} (#{it["fingerprint"]})", it["data"]] } }
+        run do |obj, hetzner_ssh_public_key|
+          obj.provider.api.enable_rescue(hetzner_ssh_public_key:)
+        end
+      end
+
       action "power_status", "Power Status" do
         type :content
         allow_if { it.provider_api? }
         run do |obj|
           "Power status: #{Erubi.h(obj.power_status)}"
+        end
+      end
+
+      action "reinstall_os", "Reinstall OS" do
+        flash "OS reinstall scheduled for VmHost"
+        pass_request!
+        allow_if { it.provider_name == HostProvider::HETZNER_PROVIDER_NAME }
+        param :confirmation, typecast: :nonempty_str!, required: true,
+          label: "Host UBID or IP address (ALL DISKS ON THIS HOST WILL BE WIPED)"
+        param :os_image, typecast: :nonempty_str, required: nil, label: "OS image",
+          placeholder: "blank for the default image"
+        run do |obj, confirmation, os_image, request:|
+          fail CloverError.new(400, "InvalidRequest", "Confirmation does not match the host UBID or IP address") unless [obj.ubid, obj.sshable.host].include?(confirmation)
+          vm_ubids = obj.active_vms_dataset.select_order_map(:id).map { UBID.to_ubid(it) }
+          fail CloverError.new(400, "InvalidRequest", "Host has #{vm_ubids.size} active VM(s): #{vm_ubids.join(", ")}") unless vm_ubids.empty?
+          DB.transaction do
+            updated = Strand.where(id: obj.id, prog: "Vm::HostNexus", label: %w[wait unavailable]) { lease < Sequel::CURRENT_TIMESTAMP }
+              .update(stack: Sequel.pg_jsonb_op(:stack).set(["-1", "install_os"], Sequel.pg_jsonb_wrap(os_image || true)))
+            fail CloverError.new(400, "InvalidRequest", "Host strand is at #{obj.strand.label} or running; retry when it is idle at wait or unavailable") if updated.zero?
+            obj.update(allocation_state: "draining")
+            obj.incr_reinstall_os
+          end
+          Clog.emit("VmHost OS reinstall requested", {vm_host_os_reinstall_requested: {ubid: obj.ubid, os_image:, admin: request.scope.rodauth.account_from_session[:login]}})
         end
       end
 
@@ -1204,7 +1350,7 @@ class CloverAdmin < Roda
           type: "select",
           required: true,
           options: ->(obj) do
-            Option::VmSizes.select { it.arch == obj.arch && (it.family == obj.family || (it.family == "burstable" && obj.accepts_slices)) }.map(&:name)
+            Option::VmSizes.select { it.arch == obj.arch && (it.family == obj.family || (it.family == "burstable" && obj.accepts_slices)) }.map(&:name).uniq
           end
         param :boot_image,
           typecast: :nonempty_str!,
@@ -1307,7 +1453,7 @@ class CloverAdmin < Roda
     metal
   ].freeze
 
-  SETUP_VM_HOST_PROVIDERS = HostProvider::API_PROVIDER_NAMES
+  SETUP_VM_HOST_PROVIDERS = [*HostProvider::API_PROVIDER_NAMES, HostProvider::BACLOUD_PROVIDER_NAME, HostProvider::SERVERNET_PROVIDER_NAME].freeze
   SETUP_VM_HOST_CUSTOM_KERNELS = Prog::Vm::HostNexus::CUSTOM_KERNELS.keys.map(&:last).uniq.freeze
 
   plugin :autoforme do
@@ -1765,7 +1911,17 @@ class CloverAdmin < Roda
     rodauth.require_account
 
     # simplecov:disable
-    rodauth.require_two_factor_setup unless skip_webauthn_requirement
+    # The IdP is relied on for the second factor of OIDC logins.
+    oidc_login = admin_oidc_provider_id && rodauth.authenticated_by.include?("omniauth")
+    rodauth.require_two_factor_setup unless skip_webauthn_requirement || oidc_login
+
+    if admin_oidc_provider_id && session["admin_viewer"] && r.post? && !r.path_info.start_with?(*VIEWER_ALLOWED_POST_PATHS)
+      response.status = 403
+      @page_title = "Your account has read-only access"
+      response.write(view(content: ""))
+      r.halt
+    end
+
     r.exception_page_assets if Config.development?
     # simplecov:enable
 
@@ -1878,8 +2034,19 @@ class CloverAdmin < Roda
     end
 
     r.get "vm-by-ipv4" do
-      @days = (typecast_params.pos_int("days") || 5).clamp(1, 15)
+      max_range = 6 * 60 * 60
+      begin
+        @end_time = typecast_params.datetime("end")&.to_time || Time.now
+        @start_time = typecast_params.datetime("start")&.to_time || (@end_time - max_range)
+      rescue Roda::RodaPlugins::TypecastParams::Error
+        fail CloverError.new(400, "InvalidRequest", "Invalid start or end time")
+      end
       if (@ips_param = typecast_params.nonempty_str("ips"))
+        unless @start_time < @end_time && @end_time - @start_time <= max_range
+          flash.now["error"] = "End time must be after start time, and the time range must be at most 6 hours"
+          next view("vm_by_ipv4")
+        end
+
         ips = @ips_param.split(",").filter_map {
           begin
             NetAddr.parse_net(it.strip).to_s
@@ -1899,7 +2066,7 @@ class CloverAdmin < Roda
             project_id: it.project.ubid,
           }
         }
-        deleted_vms = DeletedRecord.vms_by_ips(ips, days: @days).map {
+        deleted_vms = DeletedRecord.vms_by_ips(ips, time_range: @start_time...@end_time).map {
           {
             ip: it[:ip],
             created_at: it[:created_at],
@@ -2105,8 +2272,13 @@ class CloverAdmin < Roda
             r.redirect
           end
 
-          st = Prog::Kubernetes::BuildNodeImage.assemble(kubernetes_version:, location_id:, image_version:)
-          flash["notice"] = "Started kubernetes node image build strand: #{st.ubid}"
+          begin
+            st = Prog::Kubernetes::BuildNodeImage.assemble(kubernetes_version:, location_id:, image_version:)
+          rescue RuntimeError => e
+            flash["error"] = e.message
+          else
+            flash["notice"] = "Started kubernetes node image build strand: #{st.ubid}"
+          end
           r.redirect
         end
       end
@@ -2169,10 +2341,11 @@ class CloverAdmin < Roda
         location_id = typecast_params.ubid_uuid!("location_id")
         default_boot_images = typecast_params.array(:nonempty_str, "default_boot_images") || []
         install_os = typecast_params.bool("install_os") || false
+        ipv6_disabled = typecast_params.bool("ipv6_disabled") || false
         custom_kernel_version = typecast_params.nonempty_str("custom_kernel_version")
 
         hosts = hosts_input.lines.map(&:strip).reject(&:empty?).map do |line|
-          unless /\A(?<server_identifier>[^,\s]+)\s*,\s*(?<host>[^,\s]+)\z/ =~ line
+          unless /\A(?<server_identifier>[^,\s]+)\s*,\s*(?<host>[^,\s]+)(?:\s*,\s*(?<ipv4_subnet>[^,\s]+))?(?:\s*,\s*(?<net6>[^,\s]+))?\z/ =~ line
             fail CloverError.new(400, "InvalidRequest", "invalid host line: #{line}")
           end
 
@@ -2182,23 +2355,41 @@ class CloverAdmin < Roda
             fail CloverError.new(400, "InvalidRequest", "invalid IPv4 address: #{host}")
           end
 
-          [server_identifier, host, VmHost.generate_uuid]
+          if ipv4_subnet
+            begin
+              ipv4_subnet = NetAddr::IPv4Net.parse(ipv4_subnet).to_s
+            rescue NetAddr::ValidationError
+              fail CloverError.new(400, "InvalidRequest", "invalid IPv4 subnet: #{ipv4_subnet}")
+            end
+          end
+
+          if net6
+            begin
+              net6 = NetAddr::IPv6Net.parse(net6).to_s
+            rescue NetAddr::ValidationError
+              fail CloverError.new(400, "InvalidRequest", "invalid IPv6 subnet: #{net6}")
+            end
+          end
+
+          [server_identifier, host, ipv4_subnet, net6, VmHost.generate_uuid]
         end
 
-        hosts.each do |server_identifier, _, id|
-          HostProvider.new do |hp|
-            hp.id = id
-            hp.provider_name = provider_name
-            hp.server_identifier = server_identifier
-          end.api.set_server_name(UBID.to_ubid(id))
+        if HostProvider::API_PROVIDER_NAMES.include?(provider_name)
+          hosts.each do |server_identifier, _, _, _, id|
+            HostProvider.new do |hp|
+              hp.id = id
+              hp.provider_name = provider_name
+              hp.server_identifier = server_identifier
+            end.api.set_server_name(UBID.to_ubid(id))
+          end
         end
 
         started = DB.ignore_duplicate_queries do
           DB.transaction do
-            hosts.map do |server_identifier, host, id|
+            hosts.map do |server_identifier, host, ipv4_subnet, net6, id|
               st = Prog::Vm::HostNexus.assemble(host, location_id:, family:, provider_name:,
                 server_identifier:, vhost_block_backend_version:, default_boot_images:, install_os:,
-                id:, set_server_name: false, custom_kernel_version:)
+                id:, set_server_name: false, custom_kernel_version:, ipv4_subnets: Array(ipv4_subnet), net6:, ipv6_disabled:)
               "#{st.ubid} (#{provider_name} #{server_identifier})"
             end
           end
@@ -2320,14 +2511,14 @@ class CloverAdmin < Roda
       if typecast_params.str("period") == "week"
         @period = "week"
         period_days = 7
+        end_date = Date.today + 8 - Date.today.cwday
       else
         @period = "day"
         period_days = 1
+        end_date = Date.today + 1
       end
       runner_rates = BillingRate.from_resource_type("GitHubRunnerMinutes").to_h { [it["id"], it] }
       @first_day = Date.new(2026, 11, 24)
-      current_period = (Date.today - @first_day).to_i / period_days
-      end_date = @first_day + period_days * (current_period + 1)
       billed_since = runner_rates.each_value.map { it["active_from"] }.min.to_date
       max_count = (end_date - billed_since).to_i / period_days
       @count = [typecast_params.pos_int("count") || 8, max_count].min
@@ -2833,6 +3024,11 @@ class CloverAdmin < Roda
         .select_append(Sequel[:uc][:count].as(:unpaid_count))
         .reverse(cost, Sequel[:invoice][:id])
         .map do |invoice|
+          final_reminder = if (deadline = invoice.content["final_reminder_deadline"])
+            "Deadline: #{deadline}"
+          else
+            table_form_button("Send Final Reminder", action: "/model/Invoice/#{invoice.ubid}/send_final_reminder", method: "post")
+          end
           {
             "Invoice" => table_link(invoice.invoice_number, "/model/Invoice/#{invoice.ubid}"),
             "Name" => invoice.content.dig("billing_info", "name"),
@@ -2842,6 +3038,7 @@ class CloverAdmin < Roda
             "Unpaid Invoices" => invoice[:unpaid_count],
             "Failed Charges" => invoice.content["failed_charge_attempts"]&.length || 0,
             "Charge" => table_form_button("Charge", action: "/model/Invoice/#{invoice.ubid}/charge", method: "post"),
+            "Final Reminder" => final_reminder,
           }
         end
 

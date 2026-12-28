@@ -369,6 +369,7 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:hugepages).with(4)
       expect(vs).to receive(:storage).with("storage_params", "storage_secrets", false)
       expect(vs).to receive(:prepare_gpus).with([], nil)
+      expect(vs).to receive(:allow_iommufd).with([])
       expect(vs).to receive(:start_systemd_unit)
       expect(vs).to receive(:enable_bursting).with("some_slice.slice", 200)
       expect(vs).to receive(:update_via_routes)
@@ -383,8 +384,9 @@ RSpec.describe VmSetup do
       expect(vs).to receive(:setup_networking).with(true, "gua", "ip4", "local_ip4", "nics", false, "10.0.0.2", multiqueue: true)
       expect(vs).to receive(:hugepages).with(4)
       expect(vs).to receive(:storage).with("storage_params", "storage_secrets", false)
-      expect(vs).to receive(:prepare_gpus).with(["dev"], 1)
-      expect(vs).to receive(:start_systemd_unit)
+      expect(vs).to receive(:prepare_gpus).with(["dev"], 1).ordered
+      expect(vs).to receive(:allow_iommufd).with(["dev"]).ordered
+      expect(vs).to receive(:start_systemd_unit).ordered
       expect(vs).to receive(:update_via_routes)
 
       vs.recreate_unpersisted(
@@ -647,8 +649,8 @@ RSpec.describe VmSetup do
     let(:storage_volumes) {
       v1 = instance_double(StorageVolume)
       v2 = instance_double(StorageVolume)
-      allow(v1).to receive_messages(vhost_sock: "/var/storage/vhost/vhost.1", spdk_service: "spdk.service")
-      allow(v2).to receive_messages(vhost_sock: "/var/storage/vhost/vhost.2", spdk_service: "spdk.service")
+      allow(v1).to receive_messages(vhost_sock: "/var/storage/vhost/vhost.1")
+      allow(v2).to receive_messages(vhost_sock: "/var/storage/vhost/vhost.2")
       [v1, v2]
     }
 
@@ -982,7 +984,7 @@ NFTABLES_CONF
         "device_id" => "test_0",
         "disk_index" => 0,
         "encrypted" => false,
-        "spdk_version" => "some-version",
+        "vhost_block_backend_version" => "v0.4.0",
       }
     }
     let(:vol_2_params) {
@@ -991,7 +993,7 @@ NFTABLES_CONF
         "device_id" => "test_1",
         "disk_index" => 1,
         "encrypted" => true,
-        "spdk_version" => "some-version",
+        "vhost_block_backend_version" => "v0.4.0",
       }
     }
     let(:vol_3_params) {
@@ -1014,13 +1016,13 @@ NFTABLES_CONF
       # delete the unencrypted volume
       sv_1 = instance_double(StorageVolume)
       expect(StorageVolume).to receive(:new).with("test", vol_1_params).and_return(sv_1)
-      expect(sv_1).to receive(:purge_spdk_artifacts)
+      expect(sv_1).to receive(:purge_vhost_backend)
       expect(sv_1).to receive(:storage_root).and_return("/var/storage/test")
 
       # delete the encrypted volume
       sv_2 = instance_double(StorageVolume)
       expect(StorageVolume).to receive(:new).with("test", vol_2_params).and_return(sv_2)
-      expect(sv_2).to receive(:purge_spdk_artifacts)
+      expect(sv_2).to receive(:purge_vhost_backend)
       expect(sv_2).to receive(:storage_root).and_return("/var/storage/test")
       expect(FileUtils).to receive(:rm_r).with("/var/storage/test").twice
       storage_parent = instance_double(File)
@@ -1035,7 +1037,7 @@ NFTABLES_CONF
       expect(File).to receive(:read).with("/vm/test/prep.json").and_return(JSON.generate({storage_volumes: [vol_1_params]}))
       sv_1 = instance_double(StorageVolume)
       expect(StorageVolume).to receive(:new).with("test", vol_1_params).and_return(sv_1)
-      expect(sv_1).to receive(:purge_spdk_artifacts)
+      expect(sv_1).to receive(:purge_vhost_backend)
       expect(sv_1).to receive(:storage_root).and_return("/var/storage/devices/missing/test")
       expect(FileUtils).to receive(:rm_r).with("/var/storage/devices/missing/test").and_raise(Errno::ENOENT)
       expect(File).to receive(:open).with("/var/storage/devices/missing").and_raise(Errno::ENOENT)
@@ -1260,6 +1262,44 @@ NFTABLES_CONF
     end
   end
 
+  describe "#allow_iommufd" do
+    let(:pci_devices) { [["04:00.0", "1"], ["1c:00.0", "2"]] }
+
+    def qemu_setup(qemu: "11.1.2", kernel: "7.0.0-48-generic", ib_devices: [])
+      setup = vs.class.new("test", hypervisor: "qemu", ib_devices: ib_devices)
+      allow(setup).to receive(:_run_command).with("qemu-system-#{Arch.render(x64: "x86_64", arm64: "aarch64")}", "--version").and_return("QEMU emulator version #{qemu}\n")
+      allow(setup).to receive(:_run_command).with("uname -r").and_return("#{kernel}\n")
+      setup
+    end
+
+    it "gives the vm user access to iommufd and to the GPUs and NICs" do
+      setup = qemu_setup(ib_devices: [["03:00.0", "1", "1"]])
+      expect(Etc).to receive(:getgrnam).with("kvm").and_return(instance_double(Etc::Group, gid: 991))
+      expect(File).to receive(:chown).with(nil, 991, "/dev/iommu")
+      %w[04:00.0 1c:00.0 03:00.0].each { |bdf| expect(setup).to receive(:chown_vfio_device).with(bdf) }
+      setup.allow_iommufd(pci_devices)
+    end
+
+    it "does nothing for a VM without GPUs, or with Cloud Hypervisor" do
+      expect(File).not_to receive(:chown)
+      expect(vs).not_to receive(:_run_command)
+      vs.allow_iommufd(pci_devices)
+      vs.class.new("test", hypervisor: "qemu").allow_iommufd([])
+    end
+
+    it "does nothing if the host's QEMU or kernel can't map device memory with iommufd" do
+      expect(File).not_to receive(:chown)
+      qemu_setup(qemu: "11.0.3").allow_iommufd(pci_devices)
+      qemu_setup(qemu: "8.2.2 (Debian 1:8.2.2+ds-0ubuntu1)").allow_iommufd(pci_devices)
+      qemu_setup(kernel: "6.8.0-90-generic").allow_iommufd(pci_devices)
+      qemu_setup(kernel: "6.18.3").allow_iommufd(pci_devices)
+    end
+
+    it "supports the oldest QEMU and kernel that can" do
+      expect(qemu_setup(qemu: "11.1.0", kernel: "6.19.0-1-generic").iommufd?(pci_devices)).to be true
+    end
+  end
+
   describe "#deactivate_gpu_partition" do
     it "calls fmpm -d when gpu_partition_id is present" do
       params = JSON.generate({
@@ -1360,6 +1400,16 @@ NFTABLES_CONF
       expect(Etc).to receive(:getgrnam).with("test").and_return(instance_double(Etc::Group, gid: 1002))
       expect(File).to receive(:chown).with(1001, 1002, "/sys/kernel/iommu_groups/7", "/dev/vfio/7")
       vs.chown_vfio("7")
+    end
+  end
+
+  describe "#chown_vfio_device" do
+    it "chowns the vfio device to the vm user" do
+      expect(Dir).to receive(:children).with("/sys/bus/pci/devices/0000:1c:00.0/vfio-dev").and_return(["vfio10"])
+      expect(Etc).to receive(:getpwnam).with("test").and_return(instance_double(Etc::Passwd, uid: 1001))
+      expect(Etc).to receive(:getgrnam).with("test").and_return(instance_double(Etc::Group, gid: 1002))
+      expect(File).to receive(:chown).with(1001, 1002, "/dev/vfio/devices/vfio10")
+      vs.chown_vfio_device("1c:00.0")
     end
   end
 
@@ -1767,7 +1817,7 @@ NFTABLES_CONF
   end
 
   describe "#build_qemu_service with pci devices" do
-    it "adds pcie-root-port and vfio-pci devices" do
+    def install_with(iommufd:)
       vs.instance_variable_set(:@hypervisor, "qemu")
 
       vps = instance_spy(VmPath,
@@ -1783,12 +1833,33 @@ NFTABLES_CONF
       storage_params = []
       pci_devices = [["00:01.0", "1"], ["00:02.0", "2"]]
       args = [2, "1:1:1:2", 2, storage_params, [], pci_devices, "system.slice", 0, "ubuntu-noble"]
+      expect(vs).to receive(:iommufd?).with(pci_devices).and_return(iommufd)
+      expect(vs).to receive(:allow_iommufd).with(pci_devices)
       vs.send(:install_systemd_unit, *args)
 
-      expect(vps).to have_received(:write_systemd_service) { |content|
-        expect(content).to include("-device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pcie.0,hotplug=off")
-        expect(content).to include("-device vfio-pci,host=0000:00:01.0,bus=rp1,addr=0x0")
-      }
+      expect(vps).to have_received(:write_systemd_service) { |content| yield content }
+    end
+
+    it "adds pcie-root-port and vfio-pci devices that use iommufd" do
+      install_with(iommufd: true) do |content|
+        expect(content).to include(<<~QEMU.gsub("\n", " \\\n"))
+          -object iommufd,id=iommufd0
+          -device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pcie.0,hotplug=off
+          -device vfio-pci,host=0000:00:01.0,bus=rp1,addr=0x0,iommufd=iommufd0
+          -device pcie-root-port,id=rp2,slot=2,chassis=2,bus=pcie.0,hotplug=off
+          -device vfio-pci,host=0000:00:02.0,bus=rp2,addr=0x0,iommufd=iommufd0
+        QEMU
+      end
+    end
+
+    it "uses the vfio groups if the host doesn't support iommufd" do
+      install_with(iommufd: false) do |content|
+        expect(content).to include(<<~QEMU.gsub("\n", " \\\n"))
+          -device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pcie.0,hotplug=off
+          -device vfio-pci,host=0000:00:01.0,bus=rp1,addr=0x0
+        QEMU
+        expect(content).not_to include("iommufd")
+      end
     end
   end
 
@@ -1797,12 +1868,18 @@ NFTABLES_CONF
 
     def qemu_setup(ib_devices)
       setup = vs.class.new("test", hypervisor: "qemu", ib_devices: ib_devices)
-      allow(setup).to receive_messages(vp: vps, cpu_vendor: "GenuineIntel")
+      allow(setup).to receive_messages(vp: vps, cpu_vendor: "GenuineIntel", kernel_version: Gem::Version.new("7.0"), allow_iommufd: nil)
       setup
     end
 
-    it "puts each GPU and the NICs paired with it on one root port" do
+    def expect_qemu_version(setup, version)
+      expect(setup).to receive(:_run_command).with("qemu-system-#{Arch.render(x64: "x86_64", arm64: "aarch64")}", "--version")
+        .and_return("QEMU emulator version #{version}\nCopyright (c) 2003-2026 Fabrice Bellard and the QEMU Project developers\n")
+    end
+
+    it "puts each GPU and the NICs paired with it behind one PCIe switch, and uses iommufd for all devices" do
       setup = qemu_setup([["19:00.0", 101, 104]])
+      expect_qemu_version(setup, "11.2.0")
       expect(setup).to receive(:_run_command).with("systemctl daemon-reload")
 
       pci_devices = [["1c:00.0", 104], ["42:00.0", 72]]
@@ -1810,13 +1887,40 @@ NFTABLES_CONF
 
       expect(vps).to have_received(:write_systemd_service) { |content|
         expect(content).to include(<<~QEMU.gsub("\n", " \\\n").strip)
-          -device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pcie.0,hotplug=off,x-speed=64,x-width=16
-          -device vfio-pci,host=0000:1c:00.0,bus=rp1,addr=0x0.0,multifunction=on
-          -device vfio-pci,host=0000:19:00.0,bus=rp1,addr=0x0.1
+          -object iommufd,id=iommufd0
+          -device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pcie.0,hotplug=off,speed=32,width=16
+          -device pcie-upstream-port,id=up1,bus=rp1,speed=32,width=16
+          -device pcie-downstream-port,id=dp1-0,slot=0,chassis=101,bus=up1,addr=0x0,hotplug=off,speed=64,width=16
+          -device vfio-pci,host=0000:1c:00.0,bus=dp1-0,addr=0x0,rombar=0,iommufd=iommufd0
+          -device pcie-downstream-port,id=dp1-1,slot=1,chassis=101,bus=up1,addr=0x1,hotplug=off,speed=64,width=16
+          -device vfio-pci,host=0000:19:00.0,bus=dp1-1,addr=0x0,rombar=0,iommufd=iommufd0
           -device pcie-root-port,id=rp2,slot=2,chassis=2,bus=pcie.0,hotplug=off
-          -device vfio-pci,host=0000:42:00.0,bus=rp2,addr=0x0
+          -device vfio-pci,host=0000:42:00.0,bus=rp2,addr=0x0,rombar=0,iommufd=iommufd0
         QEMU
       }
+    end
+
+    it "uses the vfio groups if the host's kernel doesn't support iommufd" do
+      setup = qemu_setup([["19:00.0", 101, 104]])
+      allow(setup).to receive(:kernel_version).and_return(Gem::Version.new("6.17"))
+      expect_qemu_version(setup, "11.2.0")
+      expect(setup).to receive(:_run_command).with("systemctl daemon-reload")
+
+      setup.send(:install_systemd_unit, 2, "1:1:1:2", 2, [], [], [["1c:00.0", 104]], "system.slice", 0, "ubuntu-noble")
+
+      expect(vps).to have_received(:write_systemd_service) { |content|
+        expect(content).to include("-device vfio-pci,host=0000:1c:00.0,bus=dp1-0,addr=0x0,rombar=0 \\\n")
+        expect(content).to include("-device vfio-pci,host=0000:19:00.0,bus=dp1-1,addr=0x0,rombar=0 \\\n")
+        expect(content).not_to include("iommufd")
+      }
+    end
+
+    it "fails if the host's QEMU has no PCIe switch with configurable link speeds" do
+      setup = qemu_setup([["19:00.0", 101, 104]])
+      expect_qemu_version(setup, "11.1.2")
+      expect {
+        setup.send(:install_systemd_unit, 2, "1:1:1:2", 2, [], [], [["1c:00.0", 104]], "system.slice", 0, "ubuntu-noble")
+      }.to raise_error RuntimeError, "VMs with InfiniBand need QEMU 11.2 or later, but the host has 11.1.2"
     end
 
     it "fails for a NIC without its GPU" do
@@ -1833,7 +1937,7 @@ NFTABLES_CONF
 
     def qemu_setup(numa_nodes, hugepages: true, ib_devices: [])
       setup = vs.class.new("test", hypervisor: "qemu", hugepages: hugepages, ib_devices: ib_devices, numa_nodes: numa_nodes)
-      allow(setup).to receive_messages(vp: vps, cpu_vendor: "GenuineIntel")
+      allow(setup).to receive_messages(vp: vps, cpu_vendor: "GenuineIntel", iommufd?: true, allow_iommufd: nil)
       setup
     end
 
@@ -1849,6 +1953,7 @@ NFTABLES_CONF
       allow(File).to receive(:read).and_call_original
       expect(File).to receive(:read).with("/sys/devices/system/node/node0/distance").and_return("10 21\n")
       expect(setup).to receive(:_run_command).with("systemctl daemon-reload")
+      expect(setup).to receive(:check_qemu_version_for_ib)
 
       setup.send(:install_systemd_unit, 2, "1:1:1:2", 4, [], [], [["1c:00.0", 104], ["9d:00.0", 217]], "system.slice", 0, "ubuntu-noble")
 
@@ -1866,13 +1971,17 @@ NFTABLES_CONF
           -m 4G
         QEMU
         expect(content).to include(unit_lines(<<~QEMU))
+          -object iommufd,id=iommufd0
           -device pxb-pcie,id=pxb0,bus_nr=64,numa_node=0,bus=pcie.0
           -device pxb-pcie,id=pxb1,bus_nr=128,numa_node=1,bus=pcie.0
           -device pcie-root-port,id=rp1,slot=1,chassis=1,bus=pxb0,hotplug=off
-          -device vfio-pci,host=0000:1c:00.0,bus=rp1,addr=0x0
-          -device pcie-root-port,id=rp2,slot=2,chassis=2,bus=pxb1,hotplug=off,x-speed=64,x-width=16
-          -device vfio-pci,host=0000:9d:00.0,bus=rp2,addr=0x0.0,multifunction=on
-          -device vfio-pci,host=0000:9a:00.0,bus=rp2,addr=0x0.1
+          -device vfio-pci,host=0000:1c:00.0,bus=rp1,addr=0x0,rombar=0,iommufd=iommufd0
+          -device pcie-root-port,id=rp2,slot=2,chassis=2,bus=pxb1,hotplug=off,speed=32,width=16
+          -device pcie-upstream-port,id=up2,bus=rp2,speed=32,width=16
+          -device pcie-downstream-port,id=dp2-0,slot=0,chassis=102,bus=up2,addr=0x0,hotplug=off,speed=64,width=16
+          -device vfio-pci,host=0000:9d:00.0,bus=dp2-0,addr=0x0,rombar=0,iommufd=iommufd0
+          -device pcie-downstream-port,id=dp2-1,slot=1,chassis=102,bus=up2,addr=0x1,hotplug=off,speed=64,width=16
+          -device vfio-pci,host=0000:9a:00.0,bus=dp2-1,addr=0x0,rombar=0,iommufd=iommufd0
         QEMU
         expect(content).to include("Wants=test-vcpu-pin.service")
       }

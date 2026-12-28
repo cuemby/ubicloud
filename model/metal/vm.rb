@@ -43,8 +43,10 @@ class Vm < Sequel::Model
         cores_from_cpus = Rational(vcpus) / threads_per_core
       end
       proportion = cores_from_cpus / vm_host.total_cores
-      packages = (total_packages * proportion).ceil
-      dies_per_package = (total_dies_per_package * proportion).ceil
+      max_packages = (total_packages * proportion).ceil
+      packages = max_packages.downto(1).find { (cores_from_cpus / it).denominator == 1 } || 1
+      max_dies_per_package = (total_dies_per_package * proportion).ceil
+      dies_per_package = max_dies_per_package.downto(1).find { (cores_from_cpus / (packages * it)).denominator == 1 } || 1
       cores_per_die = cores_from_cpus / (packages * dies_per_package)
       fail "BUG: need uniform number of cores allocated per die" unless cores_per_die.denominator == 1
 
@@ -85,14 +87,6 @@ class Vm < Sequel::Model
     def healthcheck_systemd_units
       [inhost_name, "#{inhost_name}-dnsmasq"] +
         vm_storage_volumes.filter_map { it.vhost_backend_systemd_unit_name if it.vhost_block_backend }
-    end
-
-    def update_spdk_version(version)
-      spdk_installation = vm_host.spdk_installations_dataset[version:]
-      fail "SPDK version #{version} not found on host" unless spdk_installation
-
-      vm_storage_volumes_dataset.update(spdk_installation_id: spdk_installation.id)
-      incr_update_spdk_dependency
     end
 
     def ipv6_disabled?
@@ -139,13 +133,15 @@ class Vm < Sequel::Model
         ipv6_disabled: ipv6_disabled?,
         append_serial_console: location_id == Location::GITHUB_RUNNERS_ID,
         runner_metrics:,
-        numa_nodes: vnuma ? numa_nodes(topo) : [],
+        numa_nodes: vnuma ? numa_nodes(topo, hypervisor) : [],
       )
     end
 
-    def numa_nodes(topo)
+    def numa_nodes(topo, hypervisor)
       gpus = pci_devices.select(&:is_gpu)
       return [] if gpus.empty? || gpus.size < vm_host.pci_devices.count(&:is_gpu)
+
+      fail "BUG: guest NUMA nodes need QEMU" unless hypervisor == "qemu"
 
       nodes = gpus.group_by(&:numa_node).sort_by(&:first)
       fail "BUG: #{nodes.size} NUMA nodes for #{topo.packages} sockets" unless nodes.size == topo.packages
@@ -190,9 +186,7 @@ class Vm < Sequel::Model
           "device_id" => s.device_id,
           "disk_index" => s.disk_index,
           "encrypted" => !s.key_encryption_key_1.nil?,
-          "spdk_version" => s.spdk_version,
           "vhost_block_backend_version" => s.vhost_block_backend_version,
-          "use_bdev_ubi" => s.use_bdev_ubi,
           "storage_device" => s.storage_device.name,
           "read_only" => s.size_gib == 0,
           "max_read_mbytes_per_sec" => s.max_read_mbytes_per_sec,
@@ -200,8 +194,8 @@ class Vm < Sequel::Model
           # Use system.slice so the storage daemon can use io pool cpus in
           # addition to vm cpus.
           "slice_name" => "system.slice",
-          "num_queues" => s.num_queues,
-          "queue_size" => s.queue_size,
+          "num_queues" => s.vring_workers,
+          "queue_size" => 64,
           "copy_on_read" => false,
           "track_written" => s.track_written,
         }.tap { |v|
@@ -279,7 +273,6 @@ class Vm < Sequel::Model
             boot: params[:boot],
             size_gib: params[:size_gib],
             disk_index: index,
-            use_bdev_ubi: false,
             max_read_mbytes_per_sec: params[:max_read_mbytes_per_sec],
             max_write_mbytes_per_sec: params[:max_write_mbytes_per_sec],
             track_written: params.fetch(:track_written, false),

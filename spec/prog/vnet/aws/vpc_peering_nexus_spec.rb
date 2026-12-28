@@ -40,11 +40,11 @@ RSpec.describe Prog::Vnet::Aws::VpcPeeringNexus do
   before do
     aws_credentials = Aws::Credentials.new("stubbed-akid", "stubbed-secret")
     allow(Aws::Credentials).to receive(:new).with("stubbed-akid", "stubbed-secret").and_return(aws_credentials)
-    allow(Aws::EC2::Client).to receive(:new).with(credentials: aws_credentials, region: "us-west-2").and_return(client)
+    allow(Aws::EC2::Client).to receive(:new).with(credentials: aws_credentials, region: "us-west-2", retry_limit: 3).and_return(client)
     st
   end
 
-  def conn(code, id: pcx_id, requester_vpc_id: our_vpc, owner_id: our_account, cidrs: [], dns: true, message: nil, expiration_time: nil)
+  def conn(code, id: pcx_id, requester_vpc_id: our_vpc, owner_id: our_account, cidrs: [].freeze, dns: true, message: nil, expiration_time: nil)
     {
       vpc_peering_connection_id: id,
       status: {code:, message:},

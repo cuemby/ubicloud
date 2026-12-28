@@ -30,8 +30,8 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
       fail "Invalid GitHub runner label: #{label}"
     end
 
+    repository_id = Prog::Github::GithubRepositoryNexus.repository_id(installation, repository_name, default_branch)
     DB.transaction do
-      repository_id = Prog::Github::GithubRepositoryNexus.assemble(installation, repository_name, default_branch).id
       github_runner = GithubRunner.create(
         installation_id: installation.id,
         repository_name:,
@@ -392,6 +392,18 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
       nap [remaining_seconds, 30].max
     end
 
+    # The rate limit endpoint doesn't report the secondary rate limit.
+    if e.response_status == 429 || e.message.include?("exceeded a secondary rate limit")
+      retry_after = (e.response_headers["retry-after"] || 60).to_i
+      Clog.emit("GitHub secondary rate limit exceeded", {github_secondary_rate_limit_exceeded: {installation_ubid:, label: github_runner.label, repository_name: github_runner.repository_name, retry_after:}})
+      if destroying_set?
+        register_deadline(nil, 15 * 60, allow_extension: 60 * 60, message: "finish destroying after GitHub secondary rate limit")
+      else
+        register_deadline("wait", 10 * 60, allow_extension: 60 * 60, message: "recover from GitHub secondary rate limit")
+      end
+      nap(retry_after + rand(30))
+    end
+
     raise
   end
 
@@ -452,14 +464,19 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     # is difficult to enforce quotas in the environment with lots of concurrent
     # requests. There are some remedies, but it would require some refactoring
     # that I'm not keen to do at the moment. Although it looks weird, passing 0
-    # as requested_additional_usage keeps the existing behavior.
+    # as requested_additional_usage keeps the existing behavior. Hard limited
+    # projects pass the runner's vCPUs, so their last runner stays within the limit.
     resource_type = x64? ? "GithubRunnerVCpu" : "GithubRunnerVCpuArm"
-    project.quota_available?(resource_type, 0)
+    project.quota_available?(resource_type, requested_quota_vcpus)
   end
 
   def aws_quota_available?
     resource_type = x64? ? "GithubRunnerVCpuAws" : "GithubRunnerVCpuArmAws"
-    project.quota_available?(resource_type, 0)
+    project.quota_available?(resource_type, requested_quota_vcpus)
+  end
+
+  def requested_quota_vcpus
+    project.get_ff_hard_runner_concurrency_limit ? label_data["vcpus"] : 0
   end
 
   # A runner bound for an alien cloud goes to GCP instead of AWS with the
@@ -524,13 +541,13 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     if project.reputation == "limited"
       ControlPlaneMetrics.count_runner_admission(decision: "limited_reputation")
       Clog.emit("not allowed because of limited reputation", {limited_reputation: {label: github_runner.label, repository_name: github_runner.repository_name}})
-      nap rand(5..15)
+      nap rand(30..90)
     end
 
     if project.get_ff_hard_runner_concurrency_limit
       ControlPlaneMetrics.count_runner_admission(decision: "hard_concurrency_limit")
       Clog.emit("not allowed because of hard concurrency limit", {hard_concurrency_limit: {label: github_runner.label, repository_name: github_runner.repository_name}})
-      nap rand(5..15)
+      nap rand(30..90)
     end
 
     # check utilization, if it's high, wait for it to go down. Some hosts run
@@ -557,17 +574,14 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     end
 
     if is_high_util
-      should_spill_over = support_alien? &&
-        alien_allowed? &&
-        project.get_ff_spill_to_alien_runners &&
-        Time.now - github_runner.created_at > Config.github_runner_aws_spill_threshold_seconds &&
-        aws_quota_available?
+      can_spill_over = support_alien? && alien_allowed? && project.get_ff_spill_to_alien_runners
+      seconds_until_spill = Config.github_runner_aws_spill_threshold_seconds - (Time.now - github_runner.created_at)
 
-      if should_spill_over
+      if can_spill_over && seconds_until_spill <= 0 && aws_quota_available?
         unless aws_spill_capacity_available?
           ControlPlaneMetrics.count_runner_admission(decision: "spill_capacity_exceeded")
           Clog.emit("not allowed because of high utilization and spill capacity exceeded", {exceeded_spill_capacity: {family_utilization:, label: github_runner.label, arch:, repository_name: github_runner.repository_name}})
-          nap rand(5..15)
+          nap rand(30..90)
         end
 
         ControlPlaneMetrics.count_runner_admission(decision: "spilled_over")
@@ -578,7 +592,11 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
 
       ControlPlaneMetrics.count_runner_admission(decision: "high_utilization")
       Clog.emit("not allowed because of high utilization", {reached_concurrency_limit: {family_utilization:, label: github_runner.label, arch:, repository_name: github_runner.repository_name}})
-      nap rand(5..15)
+
+      nap_seconds = rand(30..90)
+      # Don't sleep past the moment when the runner is old enough to spill over.
+      nap_seconds = [nap_seconds, seconds_until_spill.ceil].min if can_spill_over && seconds_until_spill > 0
+      nap nap_seconds
     end
 
     if x64? && ((prem_util > 90) || (installation.free_runner_upgrade? && prem_util > 50))
@@ -616,7 +634,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     usable_slots = slots * (0.5 + 0.5 * [waited / 3600, 1].min)
     hop_allocate_vm if Vm.where(location_id: Location::GITHUB_RUNNERS_ID, arch:, vm_host_id: nil).count < usable_slots
 
-    nap rand(10..20)
+    nap rand(20..40)
   end
 
   label def allocate_vm
@@ -781,8 +799,10 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     # process terminated prematurely before hop wait. We can't be sure if the
     # script was started or not without checking the runner status. We need to
     # locate the runner using the name and decide delete or continue to wait.
-    runners = client.paginate(runners_path) do |data, last_response|
-      data[:runners].concat last_response.data[:runners]
+    runners = rescue_common_github_api_errors do
+      client.paginate(runners_path) do |data, last_response|
+        data[:runners].concat last_response.data[:runners]
+      end
     end
     unless (runner = runners[:runners].find { it[:name] == github_runner.ubid.to_s })
       fail "BUG: Failed with runner already exists error but couldn't find it"
@@ -793,7 +813,9 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     # register it again.
     if vm.sshable.cmd(RUNNER_SCRIPT_SUBSTATE_COMMAND).chomp == "dead"
       Clog.emit("Deregistering runner because it already exists", [github_runner, {existing_runner: {runner_id:}}])
-      client.delete(runners_path(runner_id))
+      rescue_common_github_api_errors do
+        client.delete(runners_path(runner_id))
+      end
       nap 5
     end
 
@@ -836,14 +858,18 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     # before persisting the config. The config is unrecoverable, and the
     # runner script cannot have been started without it, so deregister the
     # runner and generate a new config on the next run.
-    runners = client.paginate(runners_path) do |data, last_response|
-      data[:runners].concat last_response.data[:runners]
+    runners = rescue_common_github_api_errors do
+      client.paginate(runners_path) do |data, last_response|
+        data[:runners].concat last_response.data[:runners]
+      end
     end
     unless (runner = runners[:runners].find { it[:name] == github_runner.ubid.to_s })
       fail "BUG: Failed with runner already exists error but couldn't find it"
     end
     Clog.emit("Deregistering runner because it already exists", [github_runner, {existing_runner: {runner_id: runner.fetch(:id)}}])
-    client.delete(runners_path(runner.fetch(:id)))
+    rescue_common_github_api_errors do
+      client.delete(runners_path(runner.fetch(:id)))
+    end
     nap 5
   end
 
@@ -878,6 +904,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         instance_response = vm.location.location_credential_aws.client.describe_instances({filters: [{name: "instance-id", values: [instance_id]}, {name: "tag:Ubicloud", values: [Config.provider_resource_tag_value]}]}).reservations.first&.instances&.first
         if instance_response && instance_response.dig(:state, :name) == "terminated" && instance_response.dig(:state_reason, :code) == "Server.SpotInstanceTermination"
           Clog.emit("Spot instance interrupted", [github_runner, {interrupted_runner: {instance_id:}}])
+          allow_database_modifications!
           github_runner.incr_destroy
           nap 0
         end
@@ -888,6 +915,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
 
     case substate
     when "exited"
+      allow_database_modifications!
       github_runner.incr_destroy
       nap 15
     when "failed"
@@ -912,6 +940,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     if !github_runner.has_workflow_job_info? && Time.now > github_runner.ready_at + 5 * 60 + 10 && !busy?
       register_deadline(nil, 2 * 60 * 60, message: "finish destroying after not picking a job")
       Clog.emit("The runner did not pick a job", github_runner)
+      allow_database_modifications!
       github_runner.incr_destroy
       nap 0
     end
@@ -968,7 +997,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         Clog.emit("Cache proxy error", {cache_proxy_error: {message:, label: github_runner.label, repository_name: github_runner.repository_name, conclusion:, vm_host_ubid: vm_host&.ubid, data_center: vm_host&.data_center}})
       end
     end
-  rescue *Sshable::SSH_CONNECTION_ERRORS, Sshable::SshError
+  rescue Net::SSH::AuthenticationFailed, *Sshable::SSH_CONNECTION_ERRORS, Sshable::SshError
     Clog.emit("Failed to collect final telemetry", github_runner)
   end
 
@@ -1019,8 +1048,12 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
   end
 
   label def wait_vm_destroy
-    register_deadline(nil, 15 * 60, allow_extension: true, message: "finish destroying") if vm&.prevent_destroy_set?
-    nap 10 unless vm.nil?
+    unless vm.nil?
+      # The VM strand has its own destroy deadline, so a stuck VM pages.
+      # AWS runners are paged by Vm::Aws::TerminateInstances instead.
+      register_deadline(nil, 15 * 60, allow_extension: true, message: "finish destroying")
+      nap 10
+    end
 
     if github_runner.job_id && github_runner.runner_id && github_runner.run_id && github_runner.completed_at
       unless (workflow_run_create_date = github_runner.workflow_run_create_date)
@@ -1042,7 +1075,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
               workflow_run_create_date:,
               label: github_runner.label,
               actual_label: github_runner.actual_label || github_runner.label,
-              duration: (github_runner.completed_at - github_runner.ready_at).ceil,
+              duration: github_runner.duration,
               runner_id: github_runner.id,
               runner_vm_id: github_runner.vm_id,
               vm_family: vm_family || github_runner.billed_vm_size.split("-", 2)[0],

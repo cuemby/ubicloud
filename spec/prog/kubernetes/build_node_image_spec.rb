@@ -42,6 +42,7 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
 
     it "reuses the machine image when building another version" do
       first = strand
+      MachineImageVersion.create(machine_image_id: first.stack.first["machine_image_id"], version: "20260730.1.0")
       second = described_class.assemble(kubernetes_version: "v1.35", location_id:, image_version: "20260731.1.0")
 
       expect(second.stack.first["machine_image_id"]).to eq first.stack.first["machine_image_id"]
@@ -61,6 +62,21 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
     it "rejects an invalid image version" do
       expect { described_class.assemble(kubernetes_version: "v1.35", location_id:, image_version: "not a version") }
         .to raise_error RuntimeError, "invalid image version: not a version"
+    end
+
+    it "starts a build of an image version that exists for another kubernetes version" do
+      MachineImageVersion.create(machine_image_id: strand.stack.first["machine_image_id"], version: "20260730.1.0")
+
+      other = described_class.assemble(kubernetes_version: "v1.34", location_id:, image_version: "20260730.1.0")
+      expect(other.label).to eq "wait_vm"
+    end
+
+    it "rejects an image version that already exists" do
+      machine_image = MachineImage.create(project_id: image_project.id, location_id:, name: "kubernetes-v1_35", arch: "x64")
+      MachineImageVersion.create(machine_image_id: machine_image.id, version: "20260730.1.0")
+
+      expect { described_class.assemble(kubernetes_version: "v1.35", location_id:, image_version: "20260730.1.0") }
+        .to raise_error RuntimeError, "image version 20260730.1.0 already exists for kubernetes-v1_35"
     end
 
     it "rejects a missing kubernetes service project" do
@@ -113,7 +129,7 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
     it "naps while the rhizome install is still leased by another thread" do
       Strand.create(parent_id: strand.id, prog: "BootstrapRhizome", label: "start", stack: [{}], lease: Time.now + 10)
 
-      expect { prog.wait_bootstrap_rhizome }.to nap(120)
+      expect { prog.wait_bootstrap_rhizome }.to nap(Strand::REAP_NAP)
     end
   end
 
@@ -209,7 +225,7 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
     it "waits for the rhizome install before tearing anything down" do
       Strand.create(parent_id: strand.id, prog: "BootstrapRhizome", label: "start", stack: [{}], lease: Time.now + 10)
 
-      expect { prog.destroy }.to nap(120)
+      expect { prog.destroy }.to nap(Strand::REAP_NAP)
       expect(vm.destroy_set?).to be false
     end
   end
@@ -274,6 +290,7 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
     it "captures the builder vm as a machine image version" do
       source = create_archive_ready_vm(project_id: project.id, location_id:)
       refresh_frame(prog, new_values: {"vm_id" => source.id})
+      MachineImageVersion.create(machine_image_id: prog.machine_image_id, version: "20260729.1.0")
 
       expect { prog.capture }.to hop("wait_capture")
 
@@ -282,6 +299,13 @@ RSpec.describe Prog::Kubernetes::BuildNodeImage do
       expect(miv_metal.machine_image_version.version).to eq "20260730.1.0"
       expect(miv_metal.pinned_source_vm_id).to eq source.id
       expect(Strand[miv_metal.id].stack.first["set_as_latest"]).to be false
+    end
+
+    it "destroys the builder vm and exits when the image version already exists" do
+      MachineImageVersion.create(machine_image_id: prog.machine_image_id, version: "20260730.1.0")
+
+      expect { prog.capture }.to exit({"msg" => "image version 20260730.1.0 already exists for kubernetes-v1_35"})
+      expect(vm.destroy_set?).to be true
     end
   end
 

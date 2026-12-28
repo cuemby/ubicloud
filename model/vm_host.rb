@@ -11,7 +11,6 @@ class VmHost < Sequel::Model
   one_to_one :provider, key: :id, class: :HostProvider, read_only: true
   one_to_one :inventory, key: :id, class: :VmHostInventory, read_only: true
   one_to_many :assigned_host_addresses, key: :host_id, read_only: true
-  one_to_many :spdk_installations, adder: nil, remover: nil, clearer: nil
   one_to_many :vhost_block_backends, adder: nil, remover: nil, clearer: nil
   one_to_many :storage_devices, remover: nil, clearer: nil
   one_to_many :pci_devices, read_only: true
@@ -24,13 +23,13 @@ class VmHost < Sequel::Model
 
   many_to_many :assigned_vm_addresses, join_table: :address, left_key: :routed_to_host_id, right_key: :id, right_primary_key: :address_id, read_only: true
 
-  plugin :association_dependencies, assigned_host_addresses: :destroy, assigned_subnets: :destroy, provider: :destroy, spdk_installations: :destroy, storage_devices: :destroy, pci_devices: :destroy, boot_images: :destroy, slices: :destroy, cpus: :destroy, vhost_block_backends: :destroy, gpu_partitions: :destroy
+  plugin :association_dependencies, assigned_host_addresses: :destroy, assigned_subnets: :destroy, provider: :destroy, storage_devices: :destroy, pci_devices: :destroy, boot_images: :destroy, slices: :destroy, cpus: :destroy, vhost_block_backends: :destroy, gpu_partitions: :destroy
 
   plugin ResourceMethods
   plugin SemaphoreMethods, :checkup, :reboot, :hardware_reset, :destroy, :graceful_reboot, :configure_metrics, :patch,
-    :enable_csum_guard, :disable_csum_guard, :enable_veth_gro, :disable_veth_gro,
+    :enable_csum_guard, :disable_csum_guard, :enable_ktls_guard, :disable_ktls_guard, :enable_veth_gro, :disable_veth_gro,
     :upgrade_ubiblk, :configure_storage_trim, :configure_log_limits,
-    :enable_packet_loss_probe, :disable_packet_loss_probe, :repair_systemd_unit_dir
+    :enable_packet_loss_probe, :disable_packet_loss_probe, :repair_systemd_unit_dir, :reinstall_os
   include HealthMonitorMethods
   include MetricsTargetMethods
 
@@ -393,7 +392,11 @@ class VmHost < Sequel::Model
 
   def check_storage_smart(ssh_session, devices)
     devices.map { |device_name|
-      if device_name.start_with?("nvme")
+      # readlink -f prints the path itself for a missing link
+      if device_name.start_with?("disk/by-id/")
+        Clog.emit("Storage device is missing", {storage_device_missing: {vm_host_ubid: ubid, device_id: device_name.delete_prefix("disk/by-id/")}})
+        false
+      elsif device_name.start_with?("nvme")
         check_nvme_smart(ssh_session, device_name)
       else
         check_non_nvme_smart(ssh_session, device_name)
@@ -719,7 +722,7 @@ class VmHost < Sequel::Model
       ],
       max_file_retention: 120,
       interval: "30s",
-      additional_labels: {ubicloud_resource_id: ubid},
+      additional_labels: {ubicloud_resource_id: ubid, location_name: location.name, location_display_name: location.display_name, data_center:}.compact,
       exclude_metrics: [
         "[{,]device=\"vetho",
         "^(# (HELP|TYPE) )?(node_cpu_frequency_|node_cpu_scaling_(frequency_(min|max)_hertz|governor)|node_schedstat_|node_cooling_device_|node_scrape_collector_)",
@@ -777,6 +780,7 @@ end
 #  veth_gro_enabled           | boolean                  | NOT NULL DEFAULT false
 #  packet_loss_probe_peer_ids | uuid[]                   |
 #  shared_ipv4_enabled        | boolean                  | NOT NULL DEFAULT false
+#  ktls_guard                 | smallint                 | NOT NULL DEFAULT 0
 # Indexes:
 #  vm_host_pkey             | PRIMARY KEY btree (id)
 #  vm_host_ip6_key          | UNIQUE btree (ip6)
@@ -801,7 +805,6 @@ end
 #  pci_device            | pci_device_vm_host_id_fkey            | (vm_host_id) REFERENCES vm_host(id)
 #  postgres_ingress      | postgres_ingress_vm_host_id_fkey      | (vm_host_id) REFERENCES vm_host(id)
 #  remote_storage_server | remote_storage_server_vm_host_id_fkey | (vm_host_id) REFERENCES vm_host(id)
-#  spdk_installation     | spdk_installation_vm_host_id_fkey     | (vm_host_id) REFERENCES vm_host(id)
 #  storage_device        | storage_device_vm_host_id_fkey        | (vm_host_id) REFERENCES vm_host(id)
 #  vhost_block_backend   | vhost_block_backend_vm_host_id_fkey   | (vm_host_id) REFERENCES vm_host(id)
 #  vm                    | vm_vm_host_id_fkey                    | (vm_host_id) REFERENCES vm_host(id)

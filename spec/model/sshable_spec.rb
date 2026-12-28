@@ -20,6 +20,11 @@ RSpec.describe Sshable do
     instance_double(Net::SSH::Connection::Session, **)
   end
 
+  def p384_host_key
+    key = OpenSSL::PKey::EC.generate("secp384r1")
+    ["#{key.ssh_type} #{[key.to_blob].pack("m0")}", key]
+  end
+
   def ssh_connect_count(outcome)
     control_plane_metric(:ssh_connect_duration_seconds, outcome:).fetch("+Inf")
   end
@@ -31,10 +36,16 @@ RSpec.describe Sshable do
     expect(sa.raw_private_key_1).to eq(key)
   end
 
-  it "loads a P-384 key stored through the encrypted column" do
+  it "loads an Ed25519 key and a P-384 key stored through the encrypted columns" do
+    ed25519 = SshKey.new(Ed25519::SigningKey.generate)
     p384 = SshKey.new(OpenSSL::PKey::EC.generate("secp384r1"))
-    sa.update(raw_private_key_1: p384.keypair)
-    expect(described_class[sa.id].keys.map(&:public_key)).to eq [p384.public_key]
+    sa.update(raw_private_key_1: ed25519.keypair, raw_private_key_2: p384.keypair)
+    expect(described_class[sa.id].keys.map(&:public_key)).to eq [ed25519.public_key, p384.public_key]
+  end
+
+  it "hides host keys in #inspect" do
+    sa.host_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey"]
+    expect(sa.inspect).not_to include("host_keys")
   end
 
   it "opens SSH connections with Nagle's algorithm off" do
@@ -263,9 +274,16 @@ LOCK
     end
   end
 
+  describe "COMMON_SSH_ARGS" do
+    it "offers ML-KEM key exchange" do
+      expect(Net::SSH::ExtLoader::ERROR).to be_nil
+      expect(Net::SSH::Transport::Algorithms::DEFAULT_ALGORITHMS[:kex].first).to eq "mlkem768x25519-sha256"
+    end
+  end
+
   describe "#start_fresh_session" do
     def host_key
-      pub = SshKey.generate.public_key
+      pub = SshKey.new(Ed25519::SigningKey.generate).public_key
       [pub, Net::SSH::Buffer.new(pub.split(" ")[1].unpack1("m")).read_key]
     end
 
@@ -283,6 +301,11 @@ LOCK
 
         block ? block.call(session) : session
       end
+    end
+
+    def session_negotiating(host_key)
+      algorithms = instance_double(Net::SSH::Transport::Algorithms, host_key:)
+      ssh_session(transport: instance_double(Net::SSH::Transport::Session, algorithms:))
     end
 
     before { sa.save_changes }
@@ -336,6 +359,45 @@ LOCK
 
       expect(sa.start_fresh_session).to equal(session)
       expect(sa.reload.host_keys).to eq [other_pub, pub]
+    end
+
+    it "logs and accepts when a P-384 host key is recorded and the host uses a weaker host key" do
+      pub, server_key = host_key
+      p384_pub, = p384_host_key
+      sa.update(host_keys: [pub, p384_pub])
+      session = session_negotiating("ssh-ed25519")
+      expect_ssh_start(server_key, session, verifier_class: Net::SSH::Verifiers::Always)
+      expect(Clog).to receive(:emit).with("sshable weak host key", {sshable_weak_host_key: {ubid: sa.ubid, key_type: "ssh-ed25519"}}).and_call_original
+
+      expect(sa.start_fresh_session).to equal(session)
+      expect(sa.reload.host_keys).to eq [pub, p384_pub]
+    end
+
+    it "logs when called with a block" do
+      pub, server_key = host_key
+      p384_pub, = p384_host_key
+      sa.update(host_keys: [pub, p384_pub])
+      session = session_negotiating("ssh-ed25519")
+      expect_ssh_start(server_key, session, verifier_class: Net::SSH::Verifiers::Always)
+      expect(Clog).to receive(:emit).with("sshable weak host key", {sshable_weak_host_key: {ubid: sa.ubid, key_type: "ssh-ed25519"}}).and_call_original
+
+      result = sa.start_fresh_session do |sess|
+        expect(sess).to equal(session)
+        :block_result
+      end
+      expect(result).to eq :block_result
+    end
+
+    it "does not log when the host uses the recorded P-384 host key" do
+      pub, = host_key
+      p384_pub, p384_key = p384_host_key
+      sa.update(host_keys: [pub, p384_pub])
+      session = session_negotiating("ecdsa-sha2-nistp384")
+      expect_ssh_start(p384_key, session, verifier_class: Net::SSH::Verifiers::Always)
+      expect(Clog).not_to receive(:emit)
+
+      expect(sa.start_fresh_session).to equal(session)
+      expect(sa.reload.host_keys).to eq [pub, p384_pub]
     end
 
     it "raises HostKeyMismatch when the host offers an unknown host key" do
@@ -410,7 +472,7 @@ LOCK
   describe "#check_for_new_host_keys" do
     rsa_key = OpenSSL::PKey::RSA.generate(2048)
     ecdsa_keys = Array.new(2) { OpenSSL::PKey::EC.generate("prime256v1") }
-    ed25519_keys = Array.new(3) { Net::SSH::KeyFactory.load_data_private_key(SshKey.generate.private_key) }
+    ed25519_keys = Array.new(4) { Net::SSH::KeyFactory.load_data_private_key(SshKey.new(Ed25519::SigningKey.generate).private_key) }
     prove_request = "hostkeys-prove-00@openssh.com"
 
     let(:rsa_key) { rsa_key }
@@ -438,37 +500,13 @@ LOCK
       Net::SSH::Buffer.from(:string, sig_type, :string, key.private_key.ssh_do_sign(data, sig_type)).to_s
     end
 
-    def expect_host_keys_session(offered, proof_response = nil)
-      algorithms = instance_double(Net::SSH::Transport::Algorithms, session_id: "test-session-id")
-      session = instance_double(Net::SSH::Connection::Session, transport: instance_double(Net::SSH::Transport::Session, algorithms:))
-      handler = nil
-      pending = []
-      requests = []
-      responses = [[false, nil]]
-      responses << proof_response if proof_response
-
-      expect(Net::SSH).to receive(:start).and_yield(session)
-      expect(session).to receive(:on_global_request).with("hostkeys-00@openssh.com") { |&block| handler = block }
-      allow(session).to receive(:send_global_request) do |*args, &block|
-        requests << args
-        pending << block
-      end
-      allow(session).to receive(:pending_requests).and_return(pending)
-      expect(session).to receive(:loop) do |&running|
-        expect(handler.call(Net::SSH::Buffer.from(*offered.flat_map { [:string, it] }), false)).to be false
-        pending.shift.call(*responses.shift) while running.call
-      end
-
-      requests
-    end
-
     before { sa.save_changes }
 
     it "adds new host keys the host proves it has" do
       known = server_key(:ed25519)
       rsa = server_key(:rsa)
       ecdsa = server_key(:ecdsa)
-      unsupported = Net::SSH::Buffer.from(:string, "sk-ssh-ed25519@openssh.com", :string, "x").to_s
+      unsupported = Net::SSH::Buffer.from(:string, "unsupported-key@example.com", :string, "x").to_s
       sa.update(host_keys: [known.str])
 
       requests = expect_host_keys_session([known.blob, unsupported, rsa.blob, ecdsa.blob],
@@ -488,19 +526,22 @@ LOCK
       bad_ed25519 = server_key(:ed25519, 1)
       ecdsa = server_key(:ecdsa)
       bad_ecdsa = server_key(:ecdsa, 1)
+      malformed = server_key(:ed25519, 3)
       unproven = server_key(:ed25519, 2)
       sa.update(host_keys: [known.str])
 
-      expect_host_keys_session([known.blob, rsa.blob, bad_ed25519.blob, ecdsa.blob, bad_ecdsa.blob, unproven.blob],
+      expect_host_keys_session([known.blob, rsa.blob, bad_ed25519.blob, ecdsa.blob, bad_ecdsa.blob, malformed.blob, unproven.blob],
         [true, Net::SSH::Buffer.from(
           # RSA key with a signature type that is not an RSA signature type
           :string, proof(rsa, "ssh-ed25519"),
-          # Signature for a different blob, which raises when verified
+          # Signature for a different blob, which fails verification
           :string, proof(bad_ed25519, "ssh-ed25519", blob: known.blob),
           # Key with valid signature
           :string, proof(ecdsa, "ecdsa-sha2-nistp256"),
           # Non-RSA key with a signature type that does not match the key type
           :string, proof(bad_ecdsa, "ecdsa-sha2-nistp384"),
+          # Signature type without a signature, which raises when verified
+          :string, Net::SSH::Buffer.from(:string, "ssh-ed25519").to_s,
           # Missing signature for unproven
         )])
 
@@ -570,6 +611,62 @@ LOCK
       expect(sa).not_to receive(:start_fresh_session)
       sa.check_for_new_host_keys
       expect(sa.reload.host_keys).to be_nil
+    end
+
+    [Errno::ECONNREFUSED.new, Net::SSH::AuthenticationFailed.new("testuser")].each do |error|
+      it "logs #{error.class} errors" do
+        sa.update(host_keys: ["ssh-ed25519 AAAA"])
+        expect(Net::SSH).to receive(:start).and_raise(error)
+        expect(Clog).to receive(:emit).with("unable to check for new host keys", hash_including(
+          sshable_check_for_new_host_keys_failure: {ubid: sa.ubid},
+          exception: hash_including(class: error.class.to_s),
+        )).and_call_original
+
+        sa.check_for_new_host_keys
+      end
+    end
+
+    it "logs a timeout while waiting for the host" do
+      sa.update(host_keys: ["ssh-ed25519 AAAA"])
+      session = ssh_session
+      expect(Net::SSH).to receive(:start).and_yield(session)
+      expect(session).to receive(:on_global_request).with("hostkeys-00@openssh.com")
+      expect(session).to receive(:send_global_request).with("keepalive@openssh.com")
+      expect(session).to receive(:loop).and_raise(Net::SSH::Timeout, "Timeout, server test.localhost not responding.")
+      expect(Clog).to receive(:emit).with("unable to check for new host keys", hash_including(
+        sshable_check_for_new_host_keys_failure: {ubid: sa.ubid},
+        exception: hash_including(class: "Net::SSH::Timeout"),
+      )).and_call_original
+
+      sa.check_for_new_host_keys
+    end
+
+    it "does not rescue other errors" do
+      sa.update(host_keys: ["ssh-ed25519 AAAA"])
+      expect(Net::SSH).to receive(:start).and_raise(RuntimeError, "unexpected")
+      expect(Clog).not_to receive(:emit)
+
+      expect { sa.check_for_new_host_keys }.to raise_error(RuntimeError, "unexpected")
+    end
+  end
+
+  describe "#cmd timeout handling without connecting" do
+    after do
+      Thread.current[:apoptosis_at] = nil
+    end
+
+    it "raises SshTimeout without executing the command if apoptosis_at is less than 10 seconds away" do
+      Thread.current[:apoptosis_at] = sa.clock_time + 5
+      expect(sa).not_to receive(:connect)
+      expect { sa.cmd("echo hello", _skip_command_checking: true) }.to raise_error(Sshable::SshTimeout) { |e|
+        expect(e.stderr).to eq "<did not execute due to timeout of 0>"
+        expect(e.exit_code).to eq 1
+      }
+    end
+
+    it "raises SshTimeout without executing the command if given timeout of 0" do
+      expect(sa).not_to receive(:connect)
+      expect { sa.cmd("echo hello", timeout: 0, _skip_command_checking: true) }.to raise_error(Sshable::SshTimeout)
     end
   end
 
@@ -697,10 +794,24 @@ LOCK
       expect(sa.cmd("echo hello", log: false, _skip_command_checking: true)).to eq("hello")
     end
 
-    it "supports default timeout based on thread apoptosis_at variable if no explicit timeout is given if variable is available" do
-      Thread.current[:apoptosis_at] = Time.now + 60
+    it "limits timeout based on thread apoptosis_at variable if variable is available" do
+      Thread.current[:apoptosis_at] = sa.clock_time + 60
       simulate(cmd: "echo hello", exit_status: 0, exit_signal: nil, stdout: "hello", stderr: "world")
-      expect(sa.cmd("echo hello", log: false, _skip_command_checking: true)).to eq("hello")
+      expect(Clog).to receive(:emit).with("ssh cmd execution", instance_of(Hash)) do |_, dat|
+        expect(dat[:ssh][:timeout]).to be_between(48, 50)
+      end
+      expect(sa.cmd("echo hello", _skip_command_checking: true)).to eq("hello")
+    ensure
+      Thread.current[:apoptosis_at] = nil
+    end
+
+    it "does not increase explicit timeout based on thread apoptosis_at variable" do
+      Thread.current[:apoptosis_at] = sa.clock_time + 60
+      simulate(cmd: "echo hello", exit_status: 0, exit_signal: nil, stdout: "hello", stderr: "world")
+      expect(Clog).to receive(:emit).with("ssh cmd execution", instance_of(Hash)) do |_, dat|
+        expect(dat[:ssh][:timeout]).to eq 5
+      end
+      expect(sa.cmd("echo hello", timeout: 5, _skip_command_checking: true)).to eq("hello")
     ensure
       Thread.current[:apoptosis_at] = nil
     end
