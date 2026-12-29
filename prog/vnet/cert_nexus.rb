@@ -8,7 +8,7 @@ class Prog::Vnet::CertNexus < Prog::Base
   frame_reader :add_private, :wait_deadline, :wakeup_semaphore
   frame_accessor :last_dns_validation_request, :restarted, :remaining_auto_restarts, :last_restart_time
 
-  REVOKE_REASON = "cessationOfOperation"
+  REVOKE_REASON = 5 # cessationOfOperation, RFC 5280 section 5.3.1
 
   ACME_ORDER_LABELS = %w[wait_dns_update wait_dns_validation cert_finalization wait_cert_finalization].freeze
 
@@ -85,7 +85,8 @@ class Prog::Vnet::CertNexus < Prog::Base
 
     account_key = OpenSSL::PKey::EC.generate("prime256v1")
     client = Acme::Client.new(private_key: account_key, directory: Config.acme_directory, **ACME_CLIENT_OPTIONS)
-    account = client.new_account(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding: {kid: Config.acme_eab_kid, hmac_key: Config.acme_eab_hmac_key})
+    external_account_binding = {kid: Config.acme_eab_kid, hmac_key: Config.acme_eab_hmac_key} if Config.acme_eab_kid
+    account = client.new_account(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding:)
     identifiers = cert.hostnames
     order = client.new_order(identifiers:)
     cert.update(kid: account.kid, account_key: account_key.to_der, order_url: order.url)
@@ -201,7 +202,6 @@ class Prog::Vnet::CertNexus < Prog::Base
       pop "self-signed certificate destroyed"
     end
 
-    # the reason is chosen as "cessationOfOperation"
     begin
       acme_client.revoke(certificate: cert.cert, reason: REVOKE_REASON) if cert.cert
     rescue Acme::Client::Error::AlreadyRevoked => ex
@@ -209,14 +209,22 @@ class Prog::Vnet::CertNexus < Prog::Base
     rescue Acme::Client::Error::NotFound => ex
       Clog.emit("Certificate is not found", {cert_revoke_failure: Util.exception_to_hash(ex, into: {ubid: cert.ubid})})
     rescue Acme::Client::Error::Unauthorized => ex
-      if ex.message.include?("The certificate has expired and cannot be revoked")
+      # The wording differs between certificate authorities
+      if ex.message.match?(/certificate has expired and cannot be revoked|certificate is expired/i)
         Clog.emit("Certificate is expired and cannot be revoked", {cert_revoke_failure: Util.exception_to_hash(ex, into: {ubid: cert.ubid})})
       else
         raise ex
       end
     end
 
-    cleanup_dns_challenge_records
+    begin
+      cleanup_dns_challenge_records
+    rescue Acme::Client::Error::NotFound => ex
+      # Certificate authorities forget orders and authorizations after some
+      # days. The records of an issued certificate are already deleted.
+      Clog.emit("Certificate order is not found", {cert_order_failure: Util.exception_to_hash(ex, into: {ubid: cert.ubid})})
+    end
+
     cert.destroy
     pop "certificate revoked and destroyed"
   end

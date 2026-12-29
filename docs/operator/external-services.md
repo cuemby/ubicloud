@@ -91,16 +91,32 @@ served by the control plane's DNS servers
 | --- | --- | --- |
 | `ACME_EMAIL` | unset | Contact address of the ACME account. Also decides whether the service clusters ask for public certificates: without it they use their own private authority |
 | `ACME_DIRECTORY` | `https://acme.zerossl.com/v2/DV90` | URL of the ACME directory of the certificate authority |
-| `ACME_EAB_KID`, `ACME_EAB_HMAC_KEY` | unset, cleared | External account binding credentials, for a CA that requires them |
+| `ACME_EAB_KID`, `ACME_EAB_HMAC_KEY` | unset, cleared | External account binding credentials, for a CA that requires them. Set both, or leave both unset |
 
 Things to know, from the code:
 
-- Each certificate creates its own new ACME account with these
-  credentials (`new_account` in `CertNexus#start`). Check your CA's limit
-  on accounts and orders per day before issuing many.
-- The code always sends the external account binding parameters, with
-  empty values when you set none. A CA that does not use them was not
-  tried; test your CA against a staging control plane first.
+- Each certificate, and each retry of one, creates its own new ACME
+  account (`new_account` in `CertNexus#start`). Check your CA's limit
+  on accounts and orders before issuing many.
+- The external account binding is sent only when `ACME_EAB_KID` is set.
+  Test your CA against a staging control plane first.
+- Let's Encrypt needs no external account binding: set `ACME_DIRECTORY` to
+  `https://acme-v02.api.letsencrypt.org/directory`, set `ACME_EMAIL`, and
+  leave the two `ACME_EAB_` settings unset. Two of its
+  [rate limits](https://letsencrypt.org/docs/rate-limits/) matter here:
+  10 new accounts in 3 hours from one IP address, so about 10 certificates
+  and retries together, and 50 certificates in 7 days for one registered
+  domain, counted over all accounts and all names below that domain.
+- ACME accounts and orders belong to the authority that made them. Before
+  you change `ACME_DIRECTORY`, also from a staging to a production
+  directory, delete the databases, load balancers and other resources with
+  certificates from the old one, and wait until their certificates are gone
+  from the `cert` table.
+- Otherwise a certificate of the old authority gets stuck when it is
+  deleted or replaced later. To free it, set `ACME_DIRECTORY` back to the
+  old directory and restart the control plane processes until it is gone;
+  the deletion is retried by itself. Create nothing that needs a
+  certificate in that time.
 - Requests time out at 5 seconds to connect and 10 to read, with retries
   for bad nonces. A stuck order is restarted after 15 minutes, up to the
   number of times the caller allows, and raises a page when its deadline
