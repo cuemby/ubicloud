@@ -126,7 +126,7 @@ a new image, a migration and a restart.
    pass on to each other, load balancers you already have keep losing
    requests in subnets with a strict firewall until the rules of their
    virtual machines are applied again. Once the new `respirate` runs, start
-   this rollout in `bin/pry`:
+   this rollout in [`bin/pry`](production-install.md#ruby-console):
 
    ```ruby
    ids = LoadBalancerVm.select_map(:vm_id)
@@ -263,7 +263,8 @@ done
 ```
 
 It prints the names of the machines. If it still prints one after the rollout,
-have the step run again, in `bin/pry`:
+have the step run again, in
+[`bin/pry`](production-install.md#ruby-console):
 
 ```ruby
 Vm.exclude(vm_host_id: nil).all.find { it.inhost_name == "<name>" }.incr_start_after_host_reboot

@@ -88,7 +88,8 @@ Practise this at least once before launch and then on a schedule.
    backup. It should report nothing to do; if it applies migrations, the
    backup was taken before the last deployed migration.
 5. Check: sign in to the admin site; open a host and a virtual machine in
-   the admin site; in `bin/pry`, read an encrypted value
+   the admin site; in [`bin/pry`](production-install.md#ruby-console),
+   read an encrypted value
    (`Sshable.first.raw_private_key_1` returns a key, not an error). The
    last check proves the key you saved matches the data.
 6. Time it, and write the time and the steps down. That is your recovery

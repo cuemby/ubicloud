@@ -68,7 +68,7 @@ exists.
   when the machine is renamed or gets a new IPv6 address, and deletes them
   with the machine.
 - Machines that are already running get their records when you run this
-  once from `bin/pry`:
+  once in [`bin/pry`](production-install.md#ruby-console):
   `Vm.exclude(provisioned_at: nil).all(&:rewrite_dns_records)`
 - Moving a machine to another host gives it a new ID, and so a new name.
 - The records are public: anyone who knows the name of a machine can look
