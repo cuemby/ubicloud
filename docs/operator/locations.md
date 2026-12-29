@@ -13,9 +13,9 @@ Locations are rows of the `location` table:
 
 | Column | Meaning |
 | --- | --- |
-| `name` | Identifier used in billing rates, settings and API paths, such as `hetzner-fsn1` |
-| `display_name` | Name shown in the console; unique among the locations a project sees |
-| `ui_name` | Longer human readable name, such as `Germany` |
+| `name` | Identifier used in billing rates and settings, such as `hetzner-fsn1` |
+| `display_name` | Name used in console and API paths, API responses and some error messages; unique among the locations a project sees |
+| `ui_name` | Name shown in the console's forms, lists and detail pages, such as `Germany` |
 | `visible` | Whether every project is offered the location |
 | `provider` | The row of the `provider` table it belongs to: `aws` and `gcp` locations are cloud regions, all others are bare metal |
 | `project_id` | Empty for public locations, offered to all projects; set for a location private to one project, such as one in the customer's own cloud account |
