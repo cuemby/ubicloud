@@ -29,7 +29,7 @@
 <% data = [
   ["ID", @kc.ubid],
   ["Name", @kc.name],
-  ["Location", @kc.display_location],
+  ["Location", @kc.location.ui_name],
   ["Kubernetes Version", @kc.version],
   ["Control Plane Nodes", @kc.cp_node_count],
   ["Worker Nodes", @kc.nodepools.sum { it.node_count }]

@@ -251,6 +251,7 @@ RSpec.describe Clover, "firewall" do
 
         expect(page.title).to eq("Ubicloud - Firewalls")
         expect(page).to have_content firewall.name
+        expect(page.find("#fw-#{firewall.ubid}")).to have_content firewall.location.ui_name
 
         click_link firewall.name, href: "#{project.path}#{firewall.path}"
 

@@ -20,7 +20,7 @@
       [
         [
           [vm.name, {link: path(vm)}],
-          vm.display_location,
+          vm.location.ui_name,
           vm.display_size,
           (vm.storage_size_gib > 0) ? "#{vm.storage_size_gib} GB" : "-",
           ["vm_state_label", {component: { state: vm.display_state }}],

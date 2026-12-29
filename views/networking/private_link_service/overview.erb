@@ -4,7 +4,7 @@ data = [
   ["ID", @pls.ubid],
   ["Name", @pls.name],
   ["State", @pls.display_state],
-  ["Location", @pls.display_location],
+  ["Location", @pls.location.ui_name],
   [
     "Private Subnet",
     "<a href='#{path(@pls.private_subnet)}' class='resource-link'>#{h @pls.private_subnet.name}</a>",

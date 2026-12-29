@@ -78,7 +78,8 @@ class KubernetesNode < Sequel::Model
   # configured again. This ends after a while, so that a cluster that never gets
   # there is still noticed.
   def waiting_for_metrics_access?
-    kubernetes_cluster.created_at > Time.now - METRICS_SETUP_PERIOD &&
+    control_plane? &&
+      kubernetes_cluster.created_at > Time.now - METRICS_SETUP_PERIOD &&
       (kubernetes_cluster.install_prometheus_rbac_set?(cached: false) || configure_metrics_set?(cached: false))
   end
 

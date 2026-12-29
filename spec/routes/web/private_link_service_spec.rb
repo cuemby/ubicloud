@@ -521,11 +521,13 @@ RSpec.describe Clover, "private link service" do
       end
 
       it "redirects the bare path to the overview" do
+        aws_location.update(ui_name: "Oregon")
         visit "#{project.path}#{pls.path}"
         expect(page.title).to eq("Ubicloud - pl-1")
         expect(page).to have_current_path("#{project.path}#{pls.path}/overview")
         expect(page).to have_content "arn:aws:iam::123456789012:root"
         expect(page).to have_content "Provisioning"
+        expect(page).to have_content "Oregon"
       end
 
       it "shows None for principals and targets while nothing is registered" do

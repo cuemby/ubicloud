@@ -105,6 +105,16 @@ RSpec.describe KubernetesNode do
       kn.export_metrics(session:, tsdb_client:)
     end
 
+    it "observes the metrics backlog of a worker while its cluster is still being created" do
+      nodepool = Prog::Kubernetes::KubernetesNodepoolNexus.assemble(name: "np", node_count: 1, kubernetes_cluster_id: kc.id).subject
+      kn.update(kubernetes_nodepool_id: nodepool.id)
+      allow(kn).to receive(:scrape_endpoints).and_return([])
+      kc.incr_install_prometheus_rbac
+      kn.incr_configure_metrics
+      expect(kn).to receive(:observe_metrics_backlog).with(session)
+      kn.export_metrics(session:, tsdb_client:)
+    end
+
     it "observes the metrics backlog of a cluster that runs, or takes too long to give access" do
       allow(kn).to receive(:scrape_endpoints).and_return([])
       expect(kn).to receive(:observe_metrics_backlog).with(session).twice

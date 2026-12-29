@@ -427,13 +427,14 @@ RSpec.describe Clover, "Kubernetes" do
         expect(page.title).to eq("Ubicloud - Kubernetes Clusters")
 
         expect(page).to have_content kc.name
+        expect(page.find("#kc-#{kc.ubid}")).to have_content kc.location.ui_name
 
         click_link kc.name, href: "#{project.path}#{kc.path}"
 
         expect(page.title).to eq("Ubicloud - #{kc.name}")
         expect(page).to have_content kc.name
         expect(page).to have_content kc.ubid
-        expect(page).to have_content kc.display_location
+        expect(page).to have_content kc.location.ui_name
         expect(page).to have_content kc.version
 
         KubernetesNode.create(vm_id: create_vm(name: "cp1").id, kubernetes_cluster_id: kc.id)
@@ -497,7 +498,7 @@ RSpec.describe Clover, "Kubernetes" do
         expect(page.title).to eq("Ubicloud - #{kc.name}")
         expect(page).to have_content kc.name
         expect(page).to have_content kc.ubid
-        expect(page).to have_content kc.display_location
+        expect(page).to have_content kc.location.ui_name
 
         expect(page).to have_no_content "Danger Zone"
       end

@@ -201,6 +201,7 @@ RSpec.describe Clover, "private subnet" do
 
         expect(page.title).to eq("Ubicloud - Private Subnets")
         expect(page).to have_content private_subnet.name
+        expect(page.find("#ps-#{private_subnet.ubid}")).to have_content private_subnet.location.ui_name
 
         click_link private_subnet.name, href: "#{project.path}#{private_subnet.path}"
 

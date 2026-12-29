@@ -44,6 +44,7 @@ RSpec.describe Clover, "machine-image" do
         visit "#{project.path}/machine-image"
         expect(page.title).to eq("Ubicloud - Machine Images")
         expect(page).to have_content mi.name
+        expect(page.find("#mi-#{mi.ubid}")).to have_content mi.location.ui_name
       end
     end
 
@@ -56,7 +57,7 @@ RSpec.describe Clover, "machine-image" do
         expect(page.title).to eq("Ubicloud - test-mi")
         expect(page).to have_content "test-mi"
         expect(page).to have_content mi.ubid
-        expect(page).to have_content mi.location.display_name
+        expect(page).to have_content mi.location.ui_name
         expect(page).to have_content mi.arch
         expect(page).to have_content "Latest Version"
         expect(page).to have_content mi_version.version

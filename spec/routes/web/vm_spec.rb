@@ -1020,6 +1020,7 @@ RSpec.describe Clover, "vm" do
 
         expect(page.title).to eq("Ubicloud - Virtual Machines")
         expect(page).to have_content vm.name
+        expect(page.find("#vm-#{vm.ubid}")).to have_content vm.location.ui_name
 
         click_link vm.name, href: "#{project.path}#{vm.path}"
 
