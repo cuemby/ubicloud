@@ -186,7 +186,8 @@ digits. The error begins with `invalid boot images file`.
 **The latest version must be in your bucket.** When no version is given, a
 host downloads the highest version of the image in the code and the file
 together. If the code has a higher version than yours, the download fails,
-because your bucket does not have that file. To check, run this in `bin/pry`:
+because your bucket does not have that file. To check, run this in
+[`bin/pry`](production-install.md#ruby-console):
 
 ```ruby
 Prog::DownloadBootImage::BOOT_IMAGE_SHA256.dig("postgres-ubuntu-2604", "x64").keys.max
@@ -207,7 +208,8 @@ different SHA-256 checksum`. Versions that end in
 New hosts download the images in the `default_boot_images` argument of
 `Prog::Vm::HostNexus.assemble` (see [Region bring-up](region-bring-up.md)).
 For hosts you already have, use **Download Boot Image** on the page of the
-host in the admin site, or in `bin/pry`:
+host in the admin site, or in
+[`bin/pry`](production-install.md#ruby-console):
 
 ```ruby
 VmHost["<host ubid>"].download_boot_image("postgres-ubuntu-2604", version: "20261215.1.0-example")

@@ -148,7 +148,7 @@ Where each secret lives, and what rotating it costs:
 | `CLOVER_RUNTIME_TOKEN_SECRET` | Tokens the GitHub runner virtual machines present to `/runtime` | Used only by that feature. Changing it invalidates tokens already issued |
 | Database password | `CLOVER_DATABASE_URL` | Change the role's password, update the setting, restart. The `_password` role needs the same password as the main role ([Control-plane database](control-plane-database.md#requirements)) |
 | Provider, ACME, S3, SMTP, paging, Stripe and GitHub credentials | Outbound services | Create the new credential at the service, change the setting, restart, then revoke the old one. Nothing in the control plane stores them in the database |
-| Per-host SSH keys | The control plane's login to each host as user `rhizome` | `Prog::RotateSshKey` generates a second key, installs it, tests a login with it and retires the old one. No code path starts it automatically; it exists with a spec. To use it, from a console: `Strand.create_with_id(sshable, prog: "RotateSshKey", label: "start")` for each host's `Sshable`. Try one first |
+| Per-host SSH keys | The control plane's login to each host as user `rhizome` | `Prog::RotateSshKey` generates a second key, installs it, tests a login with it and retires the old one. No code path starts it automatically; it exists with a spec. To use it, from a [console](production-install.md#ruby-console): `Strand.create_with_id(sshable, prog: "RotateSshKey", label: "start")` for each host's `Sshable`. Try one first |
 | Service administrator passwords | MinIO, VictoriaMetrics and Parseable, stored encrypted in the database | No rotation procedure found |
 | `HETZNER_SSH_PRIVATE_KEY` | A one-time login to `root` while a host is set up | Needed only while adding hosts. Leave it out of the environment of `respirate` the rest of the time, and give the processes it when you add hosts |
 
@@ -229,7 +229,8 @@ get it from an upgrade alone:**
    | x64 | `ktls-guard_Linux_x86_64.tar.gz` | `4127e2de5666521a982739e9e97ac11e5623c5e7bfd8a4be0b0579e8e917f58d` |
    | arm64 | `ktls-guard_Linux_arm64.tar.gz` | `8770c8727e833b191dde62cbd24a85b39f441e5fcb3881736198988573727b20` |
 
-3. Install it on one host first, in `bin/pry`:
+3. Install it on one host first, in
+   [`bin/pry`](production-install.md#ruby-console):
 
    ```ruby
    VmHost["<host ubid>"].incr_enable_ktls_guard

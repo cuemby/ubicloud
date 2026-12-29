@@ -11,9 +11,13 @@ This page describes the workflows that do that on GitHub:
 - `.github/workflows/hosted-ci.yml` runs the upstream checks and specs on
   GitHub-hosted runners.
 - `.github/workflows/hosted-javascript-ci.yml`,
-  `.github/workflows/hosted-cli-ci.yml` and
-  `.github/workflows/hosted-respirate-ci.yml` run the JavaScript, `cli/ubi`
-  and respirate checks on GitHub-hosted runners.
+  `.github/workflows/hosted-cli-ci.yml`,
+  `.github/workflows/hosted-respirate-ci.yml`,
+  `.github/workflows/hosted-monitor-ci.yml`,
+  `.github/workflows/hosted-rhizome.yml` and
+  `.github/workflows/hosted-kubernetes-csi-ci.yml` run the JavaScript,
+  `cli/ubi`, respirate, monitor, host software (`rhizome`) and Kubernetes
+  storage driver checks on GitHub-hosted runners.
 - `.github/workflows/upstream-sync.yml` merges upstream `main` into a branch
   every week and opens a pull request for it.
 
@@ -64,6 +68,18 @@ same triggers and path filters (plus their own file):
 | `hosted-javascript-ci.yml` | `javascript-ci.yml` | `ubuntu-24.04` (`CI_RUNNER`) |
 | `hosted-cli-ci.yml` | `cli-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
 | `hosted-respirate-ci.yml` | `respirate-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+| `hosted-monitor-ci.yml` | `monitor-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+| `hosted-rhizome.yml` | `rhizome.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+| `hosted-kubernetes-csi-ci.yml` | `kubernetes-csi-ci.yml` | `ubuntu-24.04` and `ubuntu-24.04-arm` |
+
+Upstream runs its control plane checks, including the monitor and respirate
+ones, on Ubuntu 26.04, because its production control plane runs on that
+release with OpenSSL 3.5. The hosted workflows run them on Ubuntu 24.04, which
+has OpenSSL 3.0. The `rhizome` and storage driver checks run on Ubuntu 24.04
+upstream too.
+
+`csi-build.yml` has no hosted version: it pushes an image and needs registry
+secrets.
 
 `hosted-postgres-ingress-ci.yml` tests the Go program in `postgres-ingress/`
 on `ubuntu-24.04` (`CI_RUNNER`). It has no upstream counterpart.
@@ -74,8 +90,8 @@ disabled, as described below.
 
 The hosted workflows copy steps from their upstream counterparts and use the
 shared `.github/actions/setup-clover` action. When a sync changes either of
-those, the sync pull request lists the changed files so you can bring the
-hosted workflow up to date in the same pull request.
+those, bring the hosted workflow up to date in the same pull request, as
+described under [Reviewing a sync pull request](#reviewing-a-sync-pull-request).
 
 ### Turning off the upstream workflows
 
@@ -214,9 +230,12 @@ without activity in it. If the weekly sync stops, re-enable
 
 1. Check that `hosted-ci.yml` and any other hosted workflow that ran passed
    on the pull request's head commit.
-2. If the description lists changes to `ci.yml`, `javascript-ci.yml`,
-   `cli-ci.yml`, `respirate-ci.yml` or `setup-clover`, compare them with the
-   matching hosted workflow and update it on the sync branch.
+2. If the sync changes `ci.yml`, `javascript-ci.yml`, `cli-ci.yml`,
+   `respirate-ci.yml`, `monitor-ci.yml`, `rhizome.yml`,
+   `kubernetes-csi-ci.yml` or `setup-clover`, compare the change with the
+   matching hosted workflow and update it on the sync branch. The description
+   lists only changes to `ci.yml` and `setup-clover`; look for the others in
+   the pull request's changed files.
 3. Look for new workflow files under `.github/workflows/` and run the check
    under [Checking for new workflows after a sync](#checking-for-new-workflows-after-a-sync).
 4. Look for new database migrations under `migrate/`, and plan when to run

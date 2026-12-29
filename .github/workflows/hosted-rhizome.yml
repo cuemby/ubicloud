@@ -1,0 +1,53 @@
+name: Rhizome CI (GitHub-hosted runners)
+
+# Runs the same checks as rhizome.yml on GitHub-hosted runners, for forks that
+# cannot use the runner labels in that workflow. When rhizome.yml changes,
+# update this file to match.
+# Both amd64 (ubuntu-24.04) and arm64 (ubuntu-24.04-arm) legs run, as in the
+# original; the arm runners are available for public repositories only.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'rhizome/**'
+      - '.github/workflows/hosted-rhizome.yml'
+      - '.github/workflows/rhizome.yml'
+  pull_request:
+    paths:
+      - 'rhizome/**'
+      - '.github/workflows/hosted-rhizome.yml'
+      - '.github/workflows/rhizome.yml'
+
+jobs:
+  ruby-ci:
+    if: github.repository != 'ubicloud/ubicloud'
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: [ "3.0", 3.2 ]
+        runs-on: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: Ruby ${{ matrix.ruby }} - ${{ matrix.runs-on }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 15
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      with:
+        ruby-version: ${{ matrix.ruby }}
+        bundler-cache: true
+      env:
+        BUNDLE_GEMFILE: rhizome/Gemfile
+
+    - name: Run dataplane tests
+      run: (cd rhizome && bundle exec rspec -O /dev/null .)

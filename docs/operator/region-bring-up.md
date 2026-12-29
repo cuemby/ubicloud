@@ -7,8 +7,9 @@ location and the shared services, and how hosts must be spread. Start
 with a working control plane: [Production install](production-install.md).
 
 Nothing here was tried against real hardware. The commands are
-console snippets written from the code, to be run from `bin/pry` in a
-control-plane container. Run them first on a staging control plane.
+console snippets written from the code, to be run in
+[`bin/pry`](production-install.md#ruby-console) in a control-plane
+container. Run them first on a staging control plane.
 
 This page is about bare metal hosts. Locations in AWS and GCP regions
 (`provider` set to `aws` or `gcp`) provision from those clouds' APIs and

@@ -261,6 +261,23 @@ Do these in order, once.
 The console then runs but cannot create a virtual machine until a region
 has hosts: continue with [Region bring-up](region-bring-up.md).
 
+## Ruby console
+
+Some tasks in this guide are run in `bin/pry`, a Ruby console with the
+control plane's code loaded. In a container of the image, start it from the
+application directory `/app`, with the settings in the environment:
+
+```sh
+bundle exec ruby --enable-frozen-string-literal bin/pry
+```
+
+Running `bin/pry` directly fails there: its first line needs `env -S`, which
+the `env` of Alpine does not have. Plain `ruby`, without `bundle exec`, does
+not work either.
+
+In production, the console refuses to start until its audit log is set up;
+see [Hardening](hardening.md#audit-logs).
+
 ## Sizing guidance
 
 These numbers are starting points derived from the defaults in the code,
@@ -297,7 +314,8 @@ not measurements. Watch the metrics described in
 ## Source
 
 - `Dockerfile`, `Procfile`, `puma_config.rb`, `config.ru`,
-  `bin/restarter`, `bin/respirate`, `bin/monitor`, `bin/production_check`
+  `bin/restarter`, `bin/respirate`, `bin/monitor`, `bin/pry`,
+  `bin/production_check`
 - `config.rb`, `lib/casting_config_helpers.rb`, `db.rb`
 - `clover.rb:170-180` (host routing), `clover_admin.rb:341-440` (admin
   site sign-in), `clover_admin.rb:166-175` (admin account creation)

@@ -34,8 +34,8 @@ and the locations where it already has hosts.
 
 ## Adding a location
 
-Create a bare metal location with `Prog::LocationNexus`, from a console
-such as `bin/pry`:
+Create a bare metal location with `Prog::LocationNexus`, in
+[`bin/pry`](production-install.md#ruby-console):
 
 ```ruby
 Prog::LocationNexus.assemble(
@@ -112,7 +112,7 @@ test the images first, set the variable only for a console, and leave the
 settings of the running processes as they are:
 
 ```sh
-KUBERNETES_LOCATION_NAMES=example-loc1 bin/pry
+KUBERNETES_LOCATION_NAMES=example-loc1 bundle exec ruby --enable-frozen-string-literal bin/pry
 ```
 
 ```ruby

@@ -1,0 +1,66 @@
+name: monitor CI (GitHub-hosted runners)
+
+# Runs the same checks as monitor-ci.yml on GitHub-hosted runners, for forks
+# that cannot use the runner labels in that workflow. When monitor-ci.yml or
+# .github/actions/setup-clover changes, update this file to match.
+# Both amd64 (ubuntu-24.04) and arm64 (ubuntu-24.04-arm) legs run, as in the
+# original; the arm runners are available for public repositories only.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.tool-versions'
+      - 'bin/monitor'
+      - 'lib/monitor_runner.rb'
+      - 'lib/monitor_resource_type.rb'
+      - 'lib/monitorable_resource.rb'
+      - 'lib/monitor_resource_stub.rb'
+      - 'lib/metrics_target_resource.rb'
+      - 'lib/repartitioner.rb'
+      - 'spec/monitor_smoke_test.rb'
+      - '.github/workflows/hosted-monitor-ci.yml'
+      - '.github/workflows/monitor-ci.yml'
+      - '.github/actions/setup-clover/action.yml'
+  pull_request:
+    paths:
+      - '.tool-versions'
+      - 'bin/monitor'
+      - 'lib/monitor_runner.rb'
+      - 'lib/monitor_resource_type.rb'
+      - 'lib/monitorable_resource.rb'
+      - 'lib/monitor_resource_stub.rb'
+      - 'lib/metrics_target_resource.rb'
+      - 'lib/repartitioner.rb'
+      - 'spec/monitor_smoke_test.rb'
+      - '.github/workflows/hosted-monitor-ci.yml'
+      - '.github/workflows/monitor-ci.yml'
+      - '.github/actions/setup-clover/action.yml'
+
+jobs:
+  cli-ci:
+    if: github.repository != 'ubicloud/ubicloud'
+    strategy:
+      fail-fast: false
+      matrix:
+        runs-on: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: monitor CI - ${{ matrix.runs-on }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 30
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Clover
+      uses: $/.github/actions/setup-clover
+
+    - name: Run monitor smoke test
+      run: bundle exec rake monitor_smoke_test
