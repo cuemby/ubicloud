@@ -360,7 +360,7 @@ RSpec.describe Clover, "Kubernetes" do
 
         click_button "Create"
         expect(page.title).to eq("Ubicloud - Create Kubernetes Cluster")
-        expect(page).to have_flash_error("project_id and location_id and name is already taken")
+        expect(page).to have_flash_error("This name is already used")
       end
 
       it "can not select invisible location" do
@@ -403,19 +403,38 @@ RSpec.describe Clover, "Kubernetes" do
         expect(page).to have_no_content message
       end
 
+      it "names the pods that keep a node from being drained, and what to do about them" do
+        node = assemble_worker_node(kc, "node1")
+        kc.strand.update(label: "wait", stack: [{}])
+        kc.incr_upgrade_nodepools
+        node.update(state: "draining")
+        visit "#{project.path}#{kc.path}/overview"
+        expect(page).to have_no_css "#kc-blocking-pods"
+
+        node.strand.update(stack: [{"drain_blocking_pods" => [{"namespace" => "shop", "name" => "bare"}]}])
+        page.refresh
+        expect(page).to have_content "A node can't be replaced or removed yet"
+        expect(page.all("#kc-blocking-pods code").map(&:text)).to eq ["kubectl delete pod bare -n shop"]
+
+        kc.incr_destroy
+        page.refresh
+        expect(page).to have_no_css "#kc-blocking-pods"
+      end
+
       it "can show kubernetes cluster details" do
         kc
         visit "#{project.path}/kubernetes-cluster"
         expect(page.title).to eq("Ubicloud - Kubernetes Clusters")
 
         expect(page).to have_content kc.name
+        expect(page.find("#kc-#{kc.ubid}")).to have_content kc.location.ui_name
 
         click_link kc.name, href: "#{project.path}#{kc.path}"
 
         expect(page.title).to eq("Ubicloud - #{kc.name}")
         expect(page).to have_content kc.name
         expect(page).to have_content kc.ubid
-        expect(page).to have_content kc.display_location
+        expect(page).to have_content kc.location.ui_name
         expect(page).to have_content kc.version
 
         KubernetesNode.create(vm_id: create_vm(name: "cp1").id, kubernetes_cluster_id: kc.id)
@@ -479,7 +498,7 @@ RSpec.describe Clover, "Kubernetes" do
         expect(page.title).to eq("Ubicloud - #{kc.name}")
         expect(page).to have_content kc.name
         expect(page).to have_content kc.ubid
-        expect(page).to have_content kc.display_location
+        expect(page).to have_content kc.location.ui_name
 
         expect(page).to have_no_content "Danger Zone"
       end
@@ -703,7 +722,7 @@ RSpec.describe Clover, "Kubernetes" do
         fill_in "name", with: "kn2"
         click_button "Rename"
 
-        expect(page).to have_content("kubernetes_cluster_id and name is already taken")
+        expect(page).to have_content("This name is already used")
         expect(kn.reload.name).to eq("kn")
       end
 

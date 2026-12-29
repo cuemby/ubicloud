@@ -50,8 +50,14 @@ class Clover
     end
   end
 
+  # Images can only be stored in locations with an image store.
+  def machine_image_locations
+    store_location_ids = @project.machine_image_store_location_ids
+    Option.locations(visible_location_names: @project.visible_location_names).select { store_location_ids.include?(it.id) }
+  end
+
   def machine_image_create_template
-    return "machine_image/create" unless Option.locations(visible_location_names: @project.visible_location_names).empty?
+    return "machine_image/create" unless machine_image_locations.empty?
 
     unavailable_template(
       page_title: "Machine Images",
@@ -68,7 +74,7 @@ class Clover
 
     options = OptionTreeGenerator.new
     options.add_option(name: "name")
-    options.add_option(name: "location", values: Option.locations(visible_location_names: @project.visible_location_names))
+    options.add_option(name: "location", values: machine_image_locations)
     options.add_option(name: "vm", values: vm_values, parent: "location") { |location, vm|
       vm[:location_id] == location.id
     }

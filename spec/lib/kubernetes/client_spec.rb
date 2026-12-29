@@ -232,6 +232,27 @@ RSpec.describe Kubernetes::Client do
     end
   end
 
+  describe "uncontrolled_pods" do
+    it "returns only the pods that kubectl drain refuses to delete" do
+      pod = ->(name, status: "Running", **metadata) { {"metadata" => {"name" => name, "namespace" => "default", **metadata.transform_keys(&:to_s)}, "status" => {"phase" => status}} }
+      items = [
+        pod.call("bare"),
+        pod.call("owned", ownerReferences: [{"kind" => "Node"}], annotations: {"foo" => "bar"}),
+        pod.call("controlled", ownerReferences: [{"kind" => "ReplicaSet", "controller" => true}]),
+        pod.call("static", annotations: {"kubernetes.io/config.mirror" => "hash"}),
+        pod.call("succeeded", status: "Succeeded"),
+        pod.call("failed", status: "Failed"),
+      ]
+      response = Net::SSH::Connection::Session::StringWithExitstatus.new(JSON.generate({"items" => items}), 0)
+      expect(session).to receive(:_exec!).with("sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s get pods --all-namespaces --field-selector spec.nodeName=my-node -ojson").and_return(response)
+
+      expect(kubernetes_client.uncontrolled_pods("my-node")).to eq [
+        {"namespace" => "default", "name" => "bare"},
+        {"namespace" => "default", "name" => "owned"},
+      ]
+    end
+  end
+
   describe "retain_pv" do
     it "patches the PV reclaim policy to Retain" do
       response = Net::SSH::Connection::Session::StringWithExitstatus.new("persistentvolume/my-pv patched", 0)

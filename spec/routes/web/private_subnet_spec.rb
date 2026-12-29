@@ -146,7 +146,7 @@ RSpec.describe Clover, "private subnet" do
         click_button "Create"
 
         expect(page.title).to eq("Ubicloud - Create Private Subnet")
-        expect(page).to have_flash_error("project_id and location_id and name is already taken")
+        expect(page).to have_flash_error("This name is already used")
       end
 
       it "location not exist" do
@@ -201,11 +201,14 @@ RSpec.describe Clover, "private subnet" do
 
         expect(page.title).to eq("Ubicloud - Private Subnets")
         expect(page).to have_content private_subnet.name
+        expect(page.find("#ps-#{private_subnet.ubid}")).to have_content private_subnet.location.ui_name
 
         click_link private_subnet.name, href: "#{project.path}#{private_subnet.path}"
 
         expect(page.title).to eq("Ubicloud - #{private_subnet.name}")
         expect(page).to have_content private_subnet.name
+        expect(page).to have_content private_subnet.location.ui_name
+        expect(page).to have_no_content private_subnet.location.display_name
       end
 
       it "raises not found when private subnet not exists" do

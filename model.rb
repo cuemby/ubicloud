@@ -13,6 +13,18 @@ if ENV["RACK_ENV"] == "development"
   Sequel::Model.cache_associations = false
 end
 
+# Unique names are only unique together with other columns, such as the project
+# and the location, which mean nothing to whoever chose the name.
+Sequel::Model::Errors.prepend(Module.new do
+  private
+
+  def full_message(att, error_msg)
+    return "This name is already used" if att.is_a?(Array) && att.include?(:name) && error_msg == "is already taken"
+
+    super
+  end
+end)
+
 Sequel::Model.plugin :auto_validations, skip_invalid: true
 Sequel::Model.plugin :require_valid_schema
 Sequel::Model.plugin :singular_table_names

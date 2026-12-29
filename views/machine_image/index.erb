@@ -15,7 +15,7 @@
       [
         [
           [mi.name, {link: path(mi)}],
-          mi.display_location,
+          mi.location.ui_name,
           mi.arch,
           mi.latest_version&.version || "-",
           mi.created_at.utc.strftime("%b %d, %Y")

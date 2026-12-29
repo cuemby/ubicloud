@@ -2,6 +2,7 @@
 
 class Prog::Kubernetes::KubernetesNodeNexus < Prog::Base
   subject_is :kubernetes_node
+  frame_accessor :drain_blocking_pods
 
   def self.assemble(project_id, sshable_unix_user:, name:, location_id:, size:, storage_volumes:, boot_image:, enable_ip4:, kubernetes_cluster_id:, kubernetes_nodepool_id: nil, replaced_node_id: nil)
     DB.transaction do
@@ -244,15 +245,21 @@ TIMER
     sshable = cluster.sshable
     case sshable.d_check(unit_name)
     when "Succeeded"
+      self.drain_blocking_pods = nil
       hop_wait_for_detach
     when "NotStarted"
       sshable.d_run(unit_name, "kubectl", "--kubeconfig=/etc/kubernetes/admin.conf",
         "drain", kubernetes_node.name, "--ignore-daemonsets", "--delete-emptydir-data")
       nap 10
     when "InProgress"
+      # The drain fails at once while there are such pods.
+      self.drain_blocking_pods = nil
       nap 10
     when "Failed"
       sshable.d_restart(unit_name)
+      # Never drain with --force, which deletes these pods with their data.
+      # The cluster's page asks the customer to do something about them.
+      self.drain_blocking_pods = cluster.client.uncontrolled_pods(kubernetes_node.name)
       nap 10
     else
       register_deadline("destroy", 0, message: "finish draining")

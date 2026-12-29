@@ -9,7 +9,7 @@
       [
         [
           [ps.name, {link: path(ps)}],
-          ps.display_location,
+          ps.location.ui_name,
           ["ps_state_label", {component: { state: ps.display_state }}]
         ],
         {id: "ps-#{ps.ubid}"}

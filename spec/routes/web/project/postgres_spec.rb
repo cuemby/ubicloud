@@ -394,7 +394,7 @@ RSpec.describe Clover, "postgres" do
         click_button "Create"
 
         expect(page.title).to eq("Ubicloud - Create PostgreSQL Database")
-        expect(page).to have_flash_error("project_id and location_id and name is already taken")
+        expect(page).to have_flash_error("This name is already used")
       end
 
       it "can not select invisible location" do
@@ -430,6 +430,9 @@ RSpec.describe Clover, "postgres" do
 
         expect(page.title).to eq("Ubicloud - PostgreSQL Databases")
         expect(page).to have_content pg.name
+        row = page.find("#pg-#{pg.ubid}")
+        expect(row).to have_content pg.location.ui_name
+        expect(row).to have_no_content pg.location.display_name
 
         click_link pg.name, href: "#{project.path}#{pg.path}/overview"
 
