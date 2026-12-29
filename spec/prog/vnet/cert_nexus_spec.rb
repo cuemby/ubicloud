@@ -214,7 +214,7 @@ RSpec.describe Prog::Vnet::CertNexus do
       order = setup_order(new_order: true)
       expect(OpenSSL::PKey::EC).to receive(:generate).with("prime256v1").and_return(account_key)
       expect(Acme::Client).to receive(:new).with(private_key: account_key, directory: Config.acme_directory, **described_class::ACME_CLIENT_OPTIONS).and_return(client)
-      expect(client).to receive(:new_account).with(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding: {kid: Config.acme_eab_kid, hmac_key: Config.acme_eab_hmac_key}).and_return(instance_double(Acme::Client::Resources::Account, kid: "test-kid"))
+      expect(client).to receive(:new_account).with(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding: nil).and_return(instance_double(Acme::Client::Resources::Account, kid: "test-kid"))
       expect(client).to receive(:new_order).with(identifiers:).and_return(order)
 
       refresh_frame(nx, new_values: {"last_restart_time" => 0})
@@ -231,9 +231,10 @@ RSpec.describe Prog::Vnet::CertNexus do
       use_add_private(identifiers:)
       # With add_private, ACME returns two authorizations (one per domain)
       order = setup_order(new_order: true, add_private: true)
+      allow(Config).to receive_messages(acme_eab_kid: "eab-kid", acme_eab_hmac_key: "eab-key")
       expect(OpenSSL::PKey::EC).to receive(:generate).with("prime256v1").and_return(account_key)
       expect(Acme::Client).to receive(:new).with(private_key: account_key, directory: Config.acme_directory, **described_class::ACME_CLIENT_OPTIONS).and_return(client)
-      expect(client).to receive(:new_account).with(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding: {kid: Config.acme_eab_kid, hmac_key: Config.acme_eab_hmac_key}).and_return(instance_double(Acme::Client::Resources::Account, kid: "test-kid"))
+      expect(client).to receive(:new_account).with(contact: "mailto:#{Config.acme_email}", terms_of_service_agreed: true, external_account_binding: {kid: "eab-kid", hmac_key: "eab-key"}).and_return(instance_double(Acme::Client::Resources::Account, kid: "test-kid"))
       expect(client).to receive(:new_order).with(identifiers:).and_return(order)
 
       refresh_frame(nx, new_values: {"wait_deadline" => 100})
@@ -444,8 +445,9 @@ RSpec.describe Prog::Vnet::CertNexus do
   describe "#wait" do
     it "naps until an hour after expiration time" do
       secs = 60 * 60 * 24 * 30
-      created_at = Time.now - secs * 2
-      cert.update(created_at:)
+      # Not saved: the column has no time zone, so the value would shift when
+      # the zones of this process and the database session differ
+      nx.cert.created_at = Time.now - secs * 2
       expect { nx.wait }.to nap((secs + 3600 - 5)..(secs + 3600 + 5))
     end
 
@@ -491,7 +493,7 @@ RSpec.describe Prog::Vnet::CertNexus do
     it "revokes the certificate and deletes the dns record" do
       setup_order
       cert.update(cert: "test-cert")
-      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: "cessationOfOperation")
+      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: 5)
       DnsRecord.create(dns_zone_id: dns_zone.id, name: "test-record-name.cert-hostname.test-dns-zone.com.", type: "TXT", ttl: 600, data: "content")
 
       expect { nx.destroy }.to exit({"msg" => "certificate revoked and destroyed"})
@@ -563,6 +565,46 @@ RSpec.describe Prog::Vnet::CertNexus do
       DnsRecord.create(dns_zone_id: dns_zone.id, name: "test-record-name.cert-hostname.test-dns-zone.com.", type: "TXT", ttl: 600, data: "content")
 
       expect { nx.destroy }.to exit({"msg" => "certificate revoked and destroyed"})
+      expect(cert).not_to exist
+    end
+
+    it "emits a log and continues if the cert is expired, in the wording of Let's Encrypt" do
+      setup_order
+      cert.update(cert: "test-cert")
+      expect(client).to receive(:revoke).and_raise(Acme::Client::Error::Unauthorized.new("Unable to revoke :: Certificate is expired"))
+      expect(Clog).to receive(:emit).with("Certificate is expired and cannot be revoked", instance_of(Hash)).and_call_original
+
+      expect { nx.destroy }.to exit({"msg" => "certificate revoked and destroyed"})
+      expect(cert).not_to exist
+    end
+
+    it "emits a log and continues if the certificate authority no longer knows the order" do
+      setup_order(with_order: false)
+      cert.update(cert: "test-cert", order_url: "test-order-url")
+      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: 5)
+      expect(client).to receive(:order).with(url: "test-order-url").and_raise(Acme::Client::Error::NotFound.new("no order"))
+      expect(Clog).to receive(:emit).with("Certificate order is not found", instance_of(Hash)).and_call_original
+
+      expect { nx.destroy }.to exit({"msg" => "certificate revoked and destroyed"})
+      expect(cert).not_to exist
+    end
+
+    it "finishes a destroy that failed before and is retried" do
+      cert.update(cert: "test-cert", account_key: account_key.to_der, kid: "x")
+      st.update(label: "destroy", try: 20)
+      cert.incr_destroying
+      expect(Acme::Client).to receive(:new).twice.and_return(client)
+      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: "cessationOfOperation").and_raise(Acme::Client::Error::Malformed.new("bad reason")).ordered
+      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: 5).ordered
+
+      stub_const("#{described_class}::REVOKE_REASON", "cessationOfOperation")
+      expect { st.run }.to raise_error(Strand::RunError)
+      expect(cert).to exist
+      expect(st.reload.label).to eq "destroy"
+      expect(st.schedule).to be <= Time.now + 600
+
+      stub_const("#{described_class}::REVOKE_REASON", 5)
+      st.run
       expect(cert).not_to exist
     end
 
