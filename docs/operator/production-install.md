@@ -124,20 +124,22 @@ installation has consequences described under
 | --- | --- | --- |
 | `BASE_URL` | `http://localhost:9292` | Public URL of the console, with scheme. Used in emails, OpenID Connect callbacks and to derive the cookie domain. Set it to your real HTTPS URL |
 | `ADMIN_URL` | `http://admin.localhost:9292` | URL of the admin site. Its host name must start with `admin.` |
-| `IP_FROM_HEADER` | unset | Name of a request header, such as `X-Forwarded-For`, to read the client address from when a proxy is in front. Set it only to a header your proxy sets and overwrites |
+| `IP_FROM_HEADER` | unset | Name of a request header, such as `X-Forwarded-For`, to read the client address from when a proxy is in front. Set it only to a header your proxy sets and overwrites. See [Proxy in front of the web process](#proxy-in-front-of-the-web-process) |
 | `MAIL_DRIVER` | `smtp` in production | `smtp`, `logger` or `test`. Keep `smtp` |
 | `MAIL_FROM` | none in production | Sender address. Mail cannot be sent without it |
 | `SMTP_HOSTNAME`, `SMTP_PORT` (587), `SMTP_TLS` (`true`) | | Mail server. See [External services](external-services.md#smtp) |
 | `SMTP_USER`, `SMTP_PASSWORD` | unset | Mail server login. Cleared |
 
 The web process chooses between the console, the API and the admin site
-by the `Host` header: a host name that starts with `api.` is the API, one
+by the host name of the request: a host name that starts with `api.` is the API, one
 that starts with `admin.` is the admin site, and any other host is the
 console. Requests to `/runtime` on the console host come from GitHub Actions
 runner virtual machines, which present a token signed with
 `CLOVER_RUNTIME_TOKEN_SECRET` (only needed for that feature). So your DNS and proxy need names of the form `<console host>`,
 `api.<console host>` and `admin.<console host>`, all reaching the `web`
-process with the `Host` header intact. `production_check` shows the API
+process with the `Host` header intact. Some other headers count more than
+`Host`, so your proxy must also
+[drop or overwrite those](#proxy-in-front-of-the-web-process). `production_check` shows the API
 host is chosen this way. The API name is not set by a variable; it is
 `api.` plus the console host (`clover.rb`).
 
@@ -150,6 +152,66 @@ upstream project's managed service, for example `MINIO_HOST_NAME`,
 `INFERENCE_DNS_ZONE`, `SUPPORT_EMAIL` and `SOURCE_CODE_URL`. Override
 every one that your installation uses. The service names among them are
 required as soon as you set your own brand.
+
+### Proxy in front of the web process
+
+The web process believes the forwarding headers of every request, because
+it expects a proxy to have set them. If your proxy passes on the ones a
+visitor sent, the visitor chooses the site: a request for the console's
+name with `X-Forwarded-Host: admin.<console host>` gets the admin site,
+even if the proxy blocks the admin name. So make the proxy drop or
+overwrite these on every request:
+
+| Header | What it changes | At the proxy |
+| --- | --- | --- |
+| `Forwarded` | Its `host` chooses the site, before `X-Forwarded-Host` and `Host`. Its `for` is the client address, before `X-Forwarded-For`. Its `proto` works like `X-Forwarded-Proto` | Drop |
+| `X-Forwarded-Host` | Chooses the site, before `Host`. In a list, the last name counts | Drop, or overwrite with the host name the proxy checked |
+| `X-Forwarded-Proto` | The scheme in the callback address of GitHub and Google sign-in | Overwrite with `https` |
+| `X-Forwarded-Scheme`, `X-Forwarded-Ssl` | The same as `X-Forwarded-Proto` | Drop |
+| `X-Forwarded-For` | The client address in the web log and the audit logs | Overwrite with the address of the connection; do not append to it |
+
+`IP_FROM_HEADER` changes only where the client address comes from, not how
+the site is chosen:
+
+- Unset, the address comes from `Forwarded` or `X-Forwarded-For` if the
+  proxy connects from a loopback or private address. In a list, the last
+  address that is not itself private counts.
+- Set, the whole value of that header is used as it is, before
+  `Forwarded`. A request without the header is treated as if the setting
+  were unset.
+
+The same headers written with underscores, such as `X_Forwarded_Host`,
+count too if the proxy passes them on and the usual spelling is absent.
+nginx drops them by default. With a proxy that does not, such as HAProxy,
+drop them as well.
+
+For nginx, in each `server` block that leads to the web process:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header Forwarded "";
+proxy_set_header X-Forwarded-Host "";
+proxy_set_header X-Forwarded-Scheme "";
+proxy_set_header X-Forwarded-Ssl "";
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+A `location` with a `proxy_set_header` of its own inherits none of these;
+repeat them there.
+
+To check, ask the console's public name for the admin site:
+
+```sh
+curl -s -H 'Forwarded: host=admin.console.example.com' \
+  -H 'X-Forwarded-Host: admin.console.example.com' \
+  -H 'X_Forwarded_Host: admin.console.example.com' \
+  https://console.example.com/login | grep '<title>'
+```
+
+The answer must be the console's login page, `<title>Ubicloud - Login</title>`
+(with your `PRODUCT_NAME`), or nothing if your proxy refuses such requests.
+`<title>Ubicloud Admin - Login</title>` means that a header gets through.
 
 ### Database connection and pools
 
@@ -317,8 +379,13 @@ not measurements. Watch the metrics described in
   `bin/restarter`, `bin/respirate`, `bin/monitor`, `bin/pry`,
   `bin/production_check`
 - `config.rb`, `lib/casting_config_helpers.rb`, `db.rb`
-- `clover.rb:170-180` (host routing), `clover_admin.rb:341-440` (admin
+- `clover.rb:169-184` (client address, host routing), `clover_admin.rb:341-440` (admin
   site sign-in), `clover_admin.rb:166-175` (admin account creation)
 - `Rakefile:57-70`, `bin/rake-task-runner:30-90`, `demo/init_db.sh`
 - `scheduling/dispatcher.rb:44-66` (pool limits)
 - `migrate/ph/20230315_tables.rb`
+- The headers in
+  [Proxy in front of the web process](#proxy-in-front-of-the-web-process)
+  were tried on a local web process, directly and behind nginx and HAProxy;
+  the rules are in `Rack::Request` and Roda's `host_routing` and
+  `ip_from_header` plugins

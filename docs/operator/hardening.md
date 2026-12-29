@@ -20,11 +20,12 @@ code, with the files named at the end, or marked as guidance.
 | Service virtual machines | Per service | See [Service virtual machines](#service-virtual-machines) |
 
 The web process serves any request that reaches it, for any host name, and
-picks console, API or admin site from the `Host` header (`clover.rb`). It has
-no TLS, no request rate limiting that was found, and no allow list.
-Terminate TLS at your proxy, send `Host` through unchanged, and set
-`IP_FROM_HEADER` if you want client addresses in the audit logs. Cookies are
-marked `Secure` outside development, so they only work over HTTPS.
+picks console, API or admin site from the host name in the request's headers
+(`clover.rb`). It has no TLS, no request rate limiting that was found, and no
+allow list. Terminate TLS at your proxy, send `Host` through unchanged, and
+[drop or overwrite the forwarding headers](production-install.md#proxy-in-front-of-the-web-process)
+a visitor sends: `Forwarded` and `X-Forwarded-Host` count more than `Host`.
+Cookies are marked `Secure` outside development, so they only work over HTTPS.
 
 Outbound, the processes need: the database; SSH to every host and
 service virtual machine; the provider APIs you use; the ACME directory;
@@ -100,8 +101,11 @@ What you should add:
 
 - **Put the admin host behind a network boundary**: a VPN, a bastion, or
   an allow list at the proxy, for the `admin.` host name. Because the web
-  process decides by the `Host` header, also block `admin.` hosts at the
-  proxy on the public listener, not only by DNS.
+  process decides by the host name in the request, also block `admin.` hosts at
+  the proxy on the public listener, not only by DNS. Blocking the name is
+  enough only if the proxy also drops or overwrites `Forwarded` and
+  `X-Forwarded-Host`; see the
+  [headers and a check](production-install.md#proxy-in-front-of-the-web-process).
 - One administrator account per person, removed when they leave
   (`/admin-list` lists them; `/close-account` closes your own).
 - Set `ADMIN_URL` to the HTTPS URL with the `admin.` host name; the code
@@ -132,9 +136,12 @@ What you should add:
 - Keep copies of all of them outside the control plane: the first two are
   rows in its database.
 
-The IP addresses in these logs come from the connection, or from
-`IP_FROM_HEADER` if set. If you set it wrongly, they record the proxy's
-address or a value a client chose.
+The IP addresses in these logs come from the header named in
+`IP_FROM_HEADER` if set, or else from `Forwarded` or `X-Forwarded-For` when
+the proxy connects from a loopback or private address, or else from the
+connection. Unless your proxy
+[overwrites these headers](production-install.md#proxy-in-front-of-the-web-process),
+they can record a value a client chose.
 
 ## Secrets and key rotation
 
