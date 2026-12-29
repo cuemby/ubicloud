@@ -594,16 +594,18 @@ RSpec.describe Prog::Vnet::CertNexus do
       st.update(label: "destroy", try: 20)
       cert.incr_destroying
       expect(Acme::Client).to receive(:new).twice.and_return(client)
-      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: "cessationOfOperation").and_raise(Acme::Client::Error::Malformed.new("bad reason")).ordered
-      expect(client).to receive(:revoke).with(certificate: "test-cert", reason: 5).ordered
+      expect(client).to receive(:revoke).and_raise(Acme::Client::Error::ServerInternal.new("try again later")).ordered
+      expect(client).to receive(:revoke).ordered do |certificate:, reason:|
+        # The reason codes of RFC 5280 section 5.3.1, where 7 is not used
+        raise Acme::Client::Error::Malformed, "bad reason" unless [0, 1, 2, 3, 4, 5, 6, 8, 9, 10].any? { it.eql?(reason) }
+        expect(certificate).to eq "test-cert"
+      end
 
-      stub_const("#{described_class}::REVOKE_REASON", "cessationOfOperation")
       expect { st.run }.to raise_error(Strand::RunError)
       expect(cert).to exist
       expect(st.reload.label).to eq "destroy"
       expect(st.schedule).to be <= Time.now + 600
 
-      stub_const("#{described_class}::REVOKE_REASON", 5)
       st.run
       expect(cert).not_to exist
     end

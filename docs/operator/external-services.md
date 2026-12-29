@@ -107,6 +107,16 @@ Things to know, from the code:
   10 new accounts in 3 hours from one IP address, so about 10 certificates
   and retries together, and 50 certificates in 7 days for one registered
   domain, counted over all accounts and all names below that domain.
+- ACME accounts and orders belong to the authority that made them. Before
+  you change `ACME_DIRECTORY`, also from a staging to a production
+  directory, delete the databases, load balancers and other resources with
+  certificates from the old one, and wait until their certificates are gone
+  from the `cert` table.
+- Otherwise a certificate of the old authority gets stuck when it is
+  deleted or replaced later. To free it, set `ACME_DIRECTORY` back to the
+  old directory and restart the control plane processes until it is gone;
+  the deletion is retried by itself. Create nothing that needs a
+  certificate in that time.
 - Requests time out at 5 seconds to connect and 10 to read, with retries
   for bad nonces. A stuck order is restarted after 15 minutes, up to the
   number of times the caller allows, and raises a page when its deadline
