@@ -430,6 +430,9 @@ RSpec.describe Clover, "postgres" do
 
         expect(page.title).to eq("Ubicloud - PostgreSQL Databases")
         expect(page).to have_content pg.name
+        row = page.find("#pg-#{pg.ubid}")
+        expect(row).to have_content pg.location.ui_name
+        expect(row).to have_no_content pg.location.display_name
 
         click_link pg.name, href: "#{project.path}#{pg.path}/overview"
 

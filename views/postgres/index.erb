@@ -20,7 +20,7 @@
           [pg.storage_size_gib],
           [pg.version],
           pg.parent ? [pg.parent.name, {link: path(pg.parent)}] : [""],
-          [pg.display_location],
+          [pg.location.ui_name],
           ["pg_state_label", {component: { state: pg.display_state }}],
           [pg.created_at.utc.strftime("%b %d, %Y")]
         ],
