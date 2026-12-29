@@ -505,14 +505,17 @@ RSpec.describe Clover, "postgres" do
         expect(page).to have_content "usw2-az2 (AWS)"
       end
 
-      it "shows the product name for our own locations, and the provider for others" do
-        allow(Config).to receive(:product_name).and_return("Example Cloud")
+      it "shows the location's UI name, and its provider" do
         visit "#{project.path}#{pg.path}/overview"
-        expect(page).to have_content "#{pg.location.ui_name} (Hetzner)"
+        location = page.find(".icon-with-text", text: pg.location.ui_name)
+        expect(location.all("div div").map(&:text)).to eq [pg.location.ui_name, "#{pg.location.ui_name} (Hetzner)"]
+      end
 
+      it "shows only the location's UI name for our own locations" do
         pg.location.update(provider: "ubicloud")
-        page.refresh
-        expect(page).to have_content "#{pg.location.ui_name} (Example Cloud)"
+        visit "#{project.path}#{pg.path}/overview"
+        location = page.find(".icon-with-text", text: pg.location.ui_name)
+        expect(location.all("div div").map(&:text)).to eq [pg.location.ui_name, ""]
       end
 
       it "shows the creation time on the overview page" do
