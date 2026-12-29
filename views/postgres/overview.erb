@@ -27,7 +27,7 @@
     location_subtext = if vm.aws_instance
       "#{vm.aws_instance.az_id} (AWS)"
     elsif @pg.location.provider == "ubicloud"
-      ""
+      Config.product_name
     else
       "#{@pg.location.ui_name} (#{@pg.location.provider.capitalize})"
     end

@@ -511,11 +511,12 @@ RSpec.describe Clover, "postgres" do
         expect(location.all("div div").map(&:text)).to eq [pg.location.ui_name, "#{pg.location.ui_name} (Hetzner)"]
       end
 
-      it "shows only the location's UI name for our own locations" do
+      it "shows the location's UI name, and only the product name below it, for our own locations" do
+        allow(Config).to receive(:product_name).and_return("Example Cloud")
         pg.location.update(provider: "ubicloud")
         visit "#{project.path}#{pg.path}/overview"
         location = page.find(".icon-with-text", text: pg.location.ui_name)
-        expect(location.all("div div").map(&:text)).to eq [pg.location.ui_name, ""]
+        expect(location.all("div div").map(&:text)).to eq [pg.location.ui_name, "Example Cloud"]
       end
 
       it "shows the creation time on the overview page" do
