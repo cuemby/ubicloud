@@ -7,6 +7,10 @@ RSpec.describe Clover, "machine-image" do
   let(:project) { user.create_project_with_default_policy("project-1") }
   let(:location_id) { Location[display_name: TEST_LOCATION].id }
   let(:source_vm) { create_archive_ready_vm(project_id: project.id, location_id:) }
+  let(:image_store) do
+    MachineImageStore.create(project_id: project.id, location_id:, provider: "r2", region: "auto",
+      endpoint: "https://r2.cloudflare.com/", bucket: "test-bucket", access_key: "ak", secret_key: "sk")
+  end
   let(:mi_version_metal) { create_machine_image_version_metal(project_id: project.id, location_id:) }
   let(:mi) { mi_version_metal.machine_image_version.machine_image }
   let(:mi_version) { mi_version_metal.machine_image_version }
@@ -110,6 +114,7 @@ RSpec.describe Clover, "machine-image" do
         end
 
         it "does not create a machine image from a form opened earlier" do
+          image_store
           source_vm
           visit "#{project.path}/machine-image/create"
           fill_in "Name", with: "new-mi"
@@ -135,9 +140,41 @@ RSpec.describe Clover, "machine-image" do
         end
       end
 
+      it "shows that machine images are not available while no location has an image store" do
+        source_vm
+        image_store.update(project_id: Project.create(name: "other").id)
+        visit "#{project.path}/machine-image/create"
+
+        expect(page.title).to eq("Ubicloud - Machine Images")
+        expect(page).to have_content "Machine images are not available here"
+        expect(page).to have_no_button "Create"
+      end
+
+      it "offers only the locations with an image store of the project or the platform" do
+        platform_project = Project.create(name: "images")
+        allow(Config).to receive(:machine_images_service_project_id).and_return(platform_project.id)
+        image_store
+        visit "#{project.path}/machine-image/create"
+        expect(page.all("input[name=location]").map(&:value)).to eq [Location::HETZNER_FSN1_UBID]
+
+        Location[Location::HETZNER_HEL1_ID].update(visible: true)
+        image_store.update(project_id: platform_project.id, location_id: Location::HETZNER_HEL1_ID)
+        page.refresh
+        expect(page.all("input[name=location]").map(&:value)).to eq [Location::HETZNER_HEL1_UBID]
+      end
+
+      it "keeps the form for projects whose own location has an image store" do
+        location = Location.create(name: "own-loc", display_name: "own-loc", ui_name: "Own Location", provider: "ubicloud", visible: false)
+        create_vm_host(location_id: location.id, project_id: project.id)
+        image_store.update(location_id: location.id)
+        visit "#{project.path}/machine-image/create"
+
+        expect(page.title).to eq("Ubicloud - Create Machine Image")
+        expect(page.all("input[name=location]").map(&:value)).to eq [location.ubid]
+      end
+
       it "creates a machine image from a stopped VM" do
-        MachineImageStore.create(project_id: project.id, location_id:, provider: "r2", region: "auto",
-          endpoint: "https://r2.cloudflare.com/", bucket: "test-bucket", access_key: "ak", secret_key: "sk")
+        image_store
         source_vm
         visit "#{project.path}/machine-image/create"
         fill_in "Name", with: "new-mi"
@@ -153,8 +190,7 @@ RSpec.describe Clover, "machine-image" do
       end
 
       it "cannot create a machine image if project has hit spending cutoff" do
-        MachineImageStore.create(project_id: project.id, location_id:, provider: "r2", region: "auto",
-          endpoint: "https://r2.cloudflare.com/", bucket: "test-bucket", access_key: "ak", secret_key: "sk")
+        image_store
         source_vm
         visit "#{project.path}/machine-image/create"
         cutoff_project(project)
@@ -232,6 +268,7 @@ RSpec.describe Clover, "machine-image" do
       end
 
       it "can not create machine image with invalid name" do
+        image_store
         source_vm
         visit "#{project.path}/machine-image/create"
         fill_in "Name", with: "Invalid Name"
@@ -254,6 +291,7 @@ RSpec.describe Clover, "machine-image" do
       end
 
       it "excludes ineligible VMs from the source VM dropdown" do
+        image_store
         source_vm
 
         non_metal_vm = create_vm(project_id: project.id, location_id:, name: "non-metal-vm")
@@ -285,6 +323,7 @@ RSpec.describe Clover, "machine-image" do
       end
 
       it "offers only VMs the user has Vm:capture on in the source VM dropdown" do
+        image_store
         source_vm
         u = create_account("capture@example.com", with_project: false)
         u.add_project(project)

@@ -62,7 +62,7 @@ RSpec.describe PrivateLinkService do
       other_ps = PrivateSubnet.create(name: "other-ps", project_id: project.id, location_id: aws_location.id, net4: "10.1.0.0/26", net6: "fdfb::/64")
       expect {
         described_class.create(name: pls.name, project_id: project.id, location_id: other_ps.location_id, private_subnet_id: other_ps.id)
-      }.to raise_error(Sequel::ValidationFailed, /project_id and location_id and name is already taken/)
+      }.to raise_error(Sequel::ValidationFailed, "This name is already used")
 
       other_location = Location.create(name: "us-east-1", display_name: "us-east-1-cell-0", ui_name: "us-east-1", visible: true, provider: "aws", project_id: project.id)
       LocationAz.create(location_id: other_location.id, az: "a", zone_id: "use1-az1")

@@ -74,6 +74,16 @@ class KubernetesCluster < Sequel::Model
     !Semaphore.where(strand_id: waiting_vms.select(:id), name: "waiting_for_capacity").empty?
   end
 
+  # The pods that the customer has to delete before nodes can be removed, such as
+  # in an upgrade.
+  def drain_blocking_pods
+    KubernetesNode
+      .where(kubernetes_cluster_id: id, state: "draining")
+      .eager(:strand)
+      .all
+      .flat_map { it.strand.stack.first["drain_blocking_pods"] || [] }
+  end
+
   def display_location
     location.display_name
   end

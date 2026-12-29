@@ -256,6 +256,8 @@ RSpec.describe Clover, "firewall" do
 
         expect(page.title).to eq("Ubicloud - #{firewall.name}")
         expect(page).to have_content firewall.name
+        expect(page).to have_content firewall.location.ui_name
+        expect(page).to have_no_content firewall.location.display_name
       end
 
       it "raises forbidden when does not have permissions" do

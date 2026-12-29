@@ -360,7 +360,7 @@ RSpec.describe Clover, "Kubernetes" do
 
         click_button "Create"
         expect(page.title).to eq("Ubicloud - Create Kubernetes Cluster")
-        expect(page).to have_flash_error("project_id and location_id and name is already taken")
+        expect(page).to have_flash_error("This name is already used")
       end
 
       it "can not select invisible location" do
@@ -401,6 +401,24 @@ RSpec.describe Clover, "Kubernetes" do
 
         visit "#{project.path}#{kc.path}/overview"
         expect(page).to have_no_content message
+      end
+
+      it "names the pods that keep a node from being drained, and what to do about them" do
+        node = assemble_worker_node(kc, "node1")
+        kc.strand.update(label: "wait", stack: [{}])
+        kc.incr_upgrade_nodepools
+        node.update(state: "draining")
+        visit "#{project.path}#{kc.path}/overview"
+        expect(page).to have_no_css "#kc-blocking-pods"
+
+        node.strand.update(stack: [{"drain_blocking_pods" => [{"namespace" => "shop", "name" => "bare"}]}])
+        page.refresh
+        expect(page).to have_content "A node can't be replaced or removed yet"
+        expect(page.all("#kc-blocking-pods code").map(&:text)).to eq ["kubectl delete pod bare -n shop"]
+
+        kc.incr_destroy
+        page.refresh
+        expect(page).to have_no_css "#kc-blocking-pods"
       end
 
       it "can show kubernetes cluster details" do
@@ -703,7 +721,7 @@ RSpec.describe Clover, "Kubernetes" do
         fill_in "name", with: "kn2"
         click_button "Rename"
 
-        expect(page).to have_content("kubernetes_cluster_id and name is already taken")
+        expect(page).to have_content("This name is already used")
         expect(kn.reload.name).to eq("kn")
       end
 

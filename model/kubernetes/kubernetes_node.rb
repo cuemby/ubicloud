@@ -70,11 +70,23 @@ class KubernetesNode < Sequel::Model
     "KubernetesMetricsBacklogHigh"
   end
 
+  # Creating a cluster has to finish within this time.
+  METRICS_SETUP_PERIOD = 120 * 60
+
+  # Control plane nodes can only collect metrics once the cluster gives them
+  # access, which is one of the last steps of its creation, and they are then
+  # configured again. This ends after a while, so that a cluster that never gets
+  # there is still noticed.
+  def waiting_for_metrics_access?
+    kubernetes_cluster.created_at > Time.now - METRICS_SETUP_PERIOD &&
+      (kubernetes_cluster.install_prometheus_rbac_set?(cached: false) || configure_metrics_set?(cached: false))
+  end
+
   def export_metrics(session:, tsdb_client:)
     session[:export_count] ||= 0
     session[:export_count] += 1
 
-    observe_metrics_backlog(session) if session[:export_count] % 12 == 1
+    observe_metrics_backlog(session) if session[:export_count] % 12 == 1 && !waiting_for_metrics_access?
 
     super
   end

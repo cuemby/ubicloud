@@ -62,7 +62,7 @@ RSpec.describe Clover, "usage alert" do
     post "/project/#{project.ubid}/usage-alert", {name: "alert-3", limit: 200}.to_json
     post "/project/#{project.ubid}/usage-alert", {name: "alert-3", limit: 200}.to_json
 
-    expect(last_response).to have_api_error(400, "project_id and user_id and name is already taken")
+    expect(last_response).to have_api_error(400, "This name is already used")
   end
 
   it "deletes a usage alert" do

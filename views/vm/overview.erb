@@ -5,7 +5,7 @@
 <% data = [
       ["ID", @vm.ubid],
       ["Name", @vm.name],
-      ["Location", @vm.display_location],
+      ["Location", @vm.location.ui_name],
       ["Size", @vm.display_size],
       ["Storage", (@vm.storage_size_gib > 0) ? "#{@vm.storage_size_gib} GB" : nil],
       ["Boot Image", @vm.display_boot_image]

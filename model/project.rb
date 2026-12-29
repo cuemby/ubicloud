@@ -168,6 +168,12 @@ class Project < Sequel::Model
       MachineImageStore.first(project_id: Config.machine_images_service_project_id, location_id:)
   end
 
+  # The locations that machine_image_store_for finds a store for.
+  def machine_image_store_location_ids
+    project_ids = [id, Config.machine_images_service_project_id].compact
+    MachineImageStore.where(project_id: project_ids).select_map(:location_id)
+  end
+
   def has_resources?
     RESOURCE_ASSOCIATION_DATASET_METHODS.any? { !send(it).empty? }
   end

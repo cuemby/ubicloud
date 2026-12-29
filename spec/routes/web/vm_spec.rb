@@ -437,6 +437,7 @@ RSpec.describe Clover, "vm" do
         name = "dummy-vm"
         fill_in "Name", with: name
         fill_in "SSH Public Key", with: "a a"
+        expect(page).to have_content "Always runs with /bin/sh"
         fill_in "Init Script", with: "echo foo\r\necho bar"
         choose option: Location::HETZNER_FSN1_UBID
         choose option: "ubuntu-jammy"
@@ -901,7 +902,7 @@ RSpec.describe Clover, "vm" do
         click_button "Create"
 
         expect(page.title).to eq("Ubicloud - Create Virtual Machine")
-        expect(page).to have_flash_error("project_id and location_id and name is already taken")
+        expect(page).to have_flash_error("This name is already used")
       end
 
       it "cannot create virtual machine if project has hit spending cutoff" do
@@ -1025,6 +1026,7 @@ RSpec.describe Clover, "vm" do
         expect(page.title).to eq("Ubicloud - #{vm.name}")
         expect(page).to have_content vm.name
         expect(page).to have_content "Ubuntu Noble 24.04 LTS"
+        expect(page).to have_content vm.location.ui_name
       end
 
       it "shows the hostname, and uses it in the SSH command once the virtual machine is provisioned" do

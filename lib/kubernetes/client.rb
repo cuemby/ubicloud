@@ -45,6 +45,21 @@ class Kubernetes::Client
     kubectl("delete node :node_name --ignore-not-found", node_name:)
   end
 
+  # The pods that keep kubectl drain from starting, because nothing would create
+  # them again on another node: they have no controller, haven't finished, and
+  # aren't static pods of the node itself.
+  def uncontrolled_pods(node_name)
+    pods = JSON.parse(kubectl("get pods --all-namespaces --field-selector spec.nodeName=:node_name -ojson", node_name:))["items"]
+    pods.filter_map do |pod|
+      metadata = pod["metadata"]
+      next if metadata["ownerReferences"]&.any? { it["controller"] }
+      next if metadata["annotations"]&.key?("kubernetes.io/config.mirror")
+      next if %w[Succeeded Failed].freeze.include?(pod.dig("status", "phase"))
+
+      {"namespace" => metadata["namespace"], "name" => metadata["name"]}
+    end
+  end
+
   def retain_pv(pv_name)
     patch_data = JSON.generate({"spec" => {"persistentVolumeReclaimPolicy" => "Retain"}})
     kubectl("patch pv :pv_name --type=merge -p :patch_data", pv_name:, patch_data:)

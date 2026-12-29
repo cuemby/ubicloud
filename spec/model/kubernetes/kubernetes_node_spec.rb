@@ -92,6 +92,30 @@ RSpec.describe KubernetesNode do
       kn.export_metrics(session:, tsdb_client:)
     end
 
+    it "does not observe the metrics backlog until a new cluster gives access to its metrics" do
+      allow(kn).to receive(:scrape_endpoints).and_return([])
+      kc.incr_install_prometheus_rbac
+      expect(kn).not_to receive(:observe_metrics_backlog)
+      kn.export_metrics(session:, tsdb_client:)
+
+      # The cluster gave access, but the node isn't configured again yet.
+      Semaphore.where(strand_id: kc.id).destroy
+      kn.incr_configure_metrics
+      session[:export_count] = 0
+      kn.export_metrics(session:, tsdb_client:)
+    end
+
+    it "observes the metrics backlog of a cluster that runs, or takes too long to give access" do
+      allow(kn).to receive(:scrape_endpoints).and_return([])
+      expect(kn).to receive(:observe_metrics_backlog).with(session).twice
+      kn.export_metrics(session:, tsdb_client:)
+
+      kc.incr_install_prometheus_rbac
+      kn.kubernetes_cluster.update(created_at: Time.now - 121 * 60)
+      session[:export_count] = 0
+      kn.export_metrics(session:, tsdb_client:)
+    end
+
     it "increments export_count in session" do
       allow(kn).to receive_messages(observe_metrics_backlog: nil, scrape_endpoints: [])
 

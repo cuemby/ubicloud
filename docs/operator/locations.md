@@ -92,6 +92,8 @@ clusters can still open them there, but cannot create more.
 
 The create pages for PostgreSQL, virtual machines, firewalls and machine
 images also say that the service is not available while no location offers it.
+Machine images are only offered in locations with a machine image store, of the
+project or of `MACHINE_IMAGES_SERVICE_PROJECT_ID`.
 Projects with the `private_locations` feature flag keep the PostgreSQL form,
 because they can create their own region from it.
 
@@ -166,6 +168,11 @@ one is used. New workers can be on any host.
 If there is no room, a new cluster or an upgrade waits until there is. The
 cluster's page then tells the customer that there is no room at the moment,
 and you get the page "No capacity left at ...".
+
+A pod without a controller, such as one made with `kubectl run`, keeps its node
+from being removed, because nothing would create it again on another node. The
+cluster's page names such pods and asks the customer to delete them. Don't
+drain the node with `--force`: that deletes them, and their data could be lost.
 
 ### When a host is lost
 

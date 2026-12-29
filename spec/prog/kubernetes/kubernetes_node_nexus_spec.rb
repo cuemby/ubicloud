@@ -314,14 +314,22 @@ RSpec.describe Prog::Kubernetes::KubernetesNodeNexus do
     end
 
     it "naps when the node is getting drained" do
+      nx.drain_blocking_pods = [{"namespace" => "default", "name" => "bare"}]
       expect(cluster_sshable).to receive(:_cmd).with("common/bin/daemonizer2 check drain_node_vm").and_return("InProgress")
       expect { nx.drain }.to nap(10)
+      expect(nx.drain_blocking_pods).to be_nil
     end
 
-    it "restarts when it fails" do
+    it "restarts when it fails, and records the pods that block it" do
+      session = Net::SSH::Connection::Session.allocate
+      pods = {"items" => [{"metadata" => {"namespace" => "default", "name" => "bare"}, "status" => {"phase" => "Running"}}]}
+      response = Net::SSH::Connection::Session::StringWithExitstatus.new(JSON.generate(pods), 0)
       expect(cluster_sshable).to receive(:_cmd).with("common/bin/daemonizer2 check drain_node_vm").and_return("Failed")
       expect(cluster_sshable).to receive(:_cmd).with("common/bin/daemonizer2 restart drain_node_vm")
+      expect(cluster_sshable).to receive(:connect).and_return(session)
+      expect(session).to receive(:_exec!).with("sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf --request-timeout=30s get pods --all-namespaces --field-selector spec.nodeName=vm -ojson").and_return(response)
       expect { nx.drain }.to nap(10)
+      expect(nx.drain_blocking_pods).to eq [{"namespace" => "default", "name" => "bare"}]
     end
 
     it "naps when daemonizer something unexpected and waits for the page" do
@@ -335,8 +343,10 @@ RSpec.describe Prog::Kubernetes::KubernetesNodeNexus do
     end
 
     it "drains the old node and hops to wait_for_detach" do
+      nx.drain_blocking_pods = [{"namespace" => "default", "name" => "bare"}]
       expect(cluster_sshable).to receive(:_cmd).with("common/bin/daemonizer2 check drain_node_vm").and_return("Succeeded")
       expect { nx.drain }.to hop("wait_for_detach")
+      expect(nx.drain_blocking_pods).to be_nil
     end
   end
 

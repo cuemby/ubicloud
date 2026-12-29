@@ -13,6 +13,19 @@
   </div>
 <% end %>
 
+<% if @kc.display_state != "deleting" && (blocking_pods = @kc.drain_blocking_pods).any? %>
+  <div id="kc-blocking-pods" class="alert warning">
+    <h3>
+      A node can't be replaced or removed yet, because nothing would create these pods again on another node. Save the
+      data that you need from them, then delete them, and the work continues. We don't delete them, because their data
+      could be lost.
+      <% blocking_pods.each do |pod| %>
+        <br><code>kubectl delete pod <%= pod["name"] %> -n <%= pod["namespace"] %></code>
+      <% end %>
+    </h3>
+  </div>
+<% end %>
+
 <% data = [
   ["ID", @kc.ubid],
   ["Name", @kc.name],
