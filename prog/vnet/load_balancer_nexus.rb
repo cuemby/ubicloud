@@ -178,6 +178,9 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
       # only if it's not in production.
       if (dns_zone = load_balancer.dns_zone) && (Config.production? || dns_zone)
         dns_zone.delete_record(record_name: load_balancer.hostname)
+        if (private_hostname = load_balancer.private_hostname)
+          private_dns_zone.delete_record(record_name: private_hostname)
+        end
       end
       load_balancer.destroy
 
