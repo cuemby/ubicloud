@@ -586,6 +586,56 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
       expect(lb).not_to exist
     end
 
+    [1, 2].each do |version|
+      it "deletes the public and private dns records with hostname_version=#{version}" do
+        set_hostname_version(version)
+        lb = nx.load_balancer
+        names = [lb.hostname, lb.private_hostname].map { "#{it}." }
+        names.each { dns_zone.insert_record(record_name: it, type: "A", ttl: 10, data: "10.0.0.5") }
+        dns_zone.insert_record(record_name: "other.#{dns_zone.name}", type: "A", ttl: 10, data: "10.0.0.6")
+
+        expect { nx.wait_all_vms_removed }.to exit({"msg" => "load balancer deleted"})
+        expect(dns_zone.records_dataset.where(tombstoned: true).distinct.select_order_map(:name)).to eq(names.sort)
+      end
+    end
+
+    it "leaves no live dns record of the old or new names of a renamed load balancer" do
+      live_names = lambda do
+        dns_zone.purge_obsolete_records
+        names = dns_zone.records_dataset.where(tombstoned: false).distinct.select_order_map(:name)
+        dns_zone.records_dataset.update(created_at: Sequel[:created_at] - Sequel.cast("1 minute", :interval))
+        names
+      end
+      other = "other.#{dns_zone.name}."
+      dns_zone.insert_record(record_name: other, type: "A", ttl: 10, data: "10.0.0.6")
+      lb = nx.load_balancer
+      lb.update(cert_enabled: false)
+      add_lb_vm(stack: "ipv4", name: "vm", private_ipv4: "10.0.0.5/32", private_ipv6: "fd10:9b0b:6b4b:8fb2::/64", public_ipv4: "203.0.113.1/32")
+      suffixes = ["#{lb.ubid}.lb2.ubicloud.com.", "#{lb.ubid}.private.lb2.ubicloud.com."]
+
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      expect(live_names.call).to contain_exactly(other, *suffixes.map { "test-lb.#{it}" })
+
+      lb.update(name: "new-lb")
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      expect(live_names.call).to contain_exactly(other, *["test-lb", "new-lb"].product(suffixes).map { it.join(".") })
+
+      expect { nx.wait_all_vms_removed }.to exit({"msg" => "load balancer deleted"})
+      expect(live_names.call).to eq([other])
+    end
+
+    it "deletes only the public dns record if a custom hostname is used" do
+      dns_zone.insert_record(record_name: "other.#{dns_zone.name}", type: "A", ttl: 10, data: "10.0.0.6")
+      custom_zone = DnsZone.create(project_id: ps.project_id, name: "k8s.ubicloud.com")
+      lb = described_class.assemble(ps.id, name: "custom-lb", src_port: 80, dst_port: 8080,
+        custom_hostname_prefix: "apiserver", custom_hostname_dns_zone_id: custom_zone.id).subject
+      custom_zone.insert_record(record_name: lb.hostname, type: "A", ttl: 10, data: "203.0.113.5")
+
+      expect { described_class.new(lb.strand).wait_all_vms_removed }.to exit({"msg" => "load balancer deleted"})
+      expect(custom_zone.records_dataset.where(tombstoned: true).select_map(:name)).to eq(["apiserver.k8s.ubicloud.com."])
+      expect(dns_zone.records_dataset.where(tombstoned: true)).to be_empty
+    end
+
     it "exits without deleting dns record if no dns zone" do
       expect(Config).to receive(:load_balancer_service_project_id).and_return("00000000-0000-0000-0000-000000000000")
       lb_id = nx.load_balancer.id
