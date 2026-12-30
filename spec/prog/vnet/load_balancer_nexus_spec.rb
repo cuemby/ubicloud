@@ -599,6 +599,31 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
       end
     end
 
+    it "leaves no live dns record of the old or new names of a renamed load balancer" do
+      live_names = lambda do
+        dns_zone.purge_obsolete_records
+        names = dns_zone.records_dataset.where(tombstoned: false).distinct.select_order_map(:name)
+        dns_zone.records_dataset.update(created_at: Sequel[:created_at] - Sequel.cast("1 minute", :interval))
+        names
+      end
+      other = "other.#{dns_zone.name}."
+      dns_zone.insert_record(record_name: other, type: "A", ttl: 10, data: "10.0.0.6")
+      lb = nx.load_balancer
+      lb.update(cert_enabled: false)
+      add_lb_vm(stack: "ipv4", name: "vm", private_ipv4: "10.0.0.5/32", private_ipv6: "fd10:9b0b:6b4b:8fb2::/64", public_ipv4: "203.0.113.1/32")
+      suffixes = ["#{lb.ubid}.lb2.ubicloud.com.", "#{lb.ubid}.private.lb2.ubicloud.com."]
+
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      expect(live_names.call).to contain_exactly(other, *suffixes.map { "test-lb.#{it}" })
+
+      lb.update(name: "new-lb")
+      expect { nx.rewrite_dns_records }.to hop("wait")
+      expect(live_names.call).to contain_exactly(other, *["test-lb", "new-lb"].product(suffixes).map { it.join(".") })
+
+      expect { nx.wait_all_vms_removed }.to exit({"msg" => "load balancer deleted"})
+      expect(live_names.call).to eq([other])
+    end
+
     it "deletes only the public dns record if a custom hostname is used" do
       dns_zone.insert_record(record_name: "other.#{dns_zone.name}", type: "A", ttl: 10, data: "10.0.0.6")
       custom_zone = DnsZone.create(project_id: ps.project_id, name: "k8s.ubicloud.com")

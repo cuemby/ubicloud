@@ -180,6 +180,10 @@ class Prog::Vnet::LoadBalancerNexus < Prog::Base
         dns_zone.delete_record(record_name: load_balancer.hostname)
         if (private_hostname = load_balancer.private_hostname)
           private_dns_zone.delete_record(record_name: private_hostname)
+          if load_balancer.hostname_version == 2
+            dns_zone.delete_records_under("#{load_balancer.ubid}.#{load_balancer.domain}")
+            private_dns_zone.delete_records_under("#{load_balancer.ubid}.private.#{load_balancer.domain}")
+          end
         end
       end
       load_balancer.destroy
