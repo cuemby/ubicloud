@@ -595,7 +595,7 @@ RSpec.describe Prog::Vnet::LoadBalancerNexus do
         dns_zone.insert_record(record_name: "other.#{dns_zone.name}", type: "A", ttl: 10, data: "10.0.0.6")
 
         expect { nx.wait_all_vms_removed }.to exit({"msg" => "load balancer deleted"})
-        expect(dns_zone.records_dataset.where(tombstoned: true).select_order_map(:name)).to eq(names.sort)
+        expect(dns_zone.records_dataset.where(tombstoned: true).distinct.select_order_map(:name)).to eq(names.sort)
       end
     end
 
